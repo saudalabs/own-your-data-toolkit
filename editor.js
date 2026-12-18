@@ -1,7 +1,23 @@
+// The editor tab: stitches the captured frames into one canvas, offers blur, highlight and
+// red-box tools, and exports to PNG, JPG, PDF, clipboard or the printer. Everything stays on this machine.
 (() => {
   'use strict';
 
   const api = typeof browser !== 'undefined' ? browser : chrome;
+
+  // Looks up a translated string; falls back to the key so a gap shows up instead of a blank.
+  function t(key, ...values) {
+    return api.i18n.getMessage(key, values.map(String)) || key;
+  }
+
+  // Fills the static markup: data-i18n -> text, data-i18n-title -> tooltip.
+  function applyStaticTexts() {
+    document.documentElement.lang = api.i18n.getUILanguage();
+    for (const el of document.querySelectorAll('[data-i18n]')) el.textContent = t(el.dataset.i18n);
+    for (const el of document.querySelectorAll('[data-i18n-title]')) el.title = t(el.dataset.i18nTitle);
+  }
+
+  // The pure-JS PDF builder lives in pdf-export.js, which is loaded before this file.
   const pdfLib = globalThis.SAUDALABS_PDF_EXPORT;
 
   const canvas = document.getElementById('editorCanvas');
@@ -26,17 +42,24 @@
   const btnCopy = document.getElementById('btnCopy');
   const btnPrint = document.getElementById('btnPrint');
 
+  // Editor state: current tool, zoom mode, the title used for file names, and the capture's pixel ratio.
   let activeTool = 'blur';
   let fitWidth = true;
   let captureTitle = 'full-page-capture';
   let dprScale = 1;
   const undoStack = [];
+  // Undo keeps pixel snapshots, which get heavy fast: we cap both the number of steps and the total bytes
+  // (oldest go first, but the newest edit can always be undone).
   const MAX_UNDO = 25;
+  const MAX_UNDO_BYTES = 200 * 1024 * 1024;
+  let undoBytes = 0;
 
+  // Current drag, in canvas pixels (not screen pixels, which differ when the image is scaled to fit).
   let dragging = false;
   let startCanvasPt = null;
   let curCanvasPt = null;
 
+  // Short message next to the hint; clears itself unless someone replaced it in the meantime.
   function showToast(msg, duration = 2600) {
     toastMsg.textContent = msg;
     if (duration > 0) {
@@ -46,6 +69,7 @@
     }
   }
 
+  // Banner for things worth reading twice (errors, truncation). Empty text hides it.
   function showBanner(msg) {
     if (!msg) {
       noticeBanner.textContent = '';
@@ -56,6 +80,7 @@
     noticeBanner.classList.add('visible');
   }
 
+  // Promise wrapper for runtime.sendMessage, because Chrome likes callbacks and Firefox likes promises.
   function sendRuntimeMessage(msg) {
     return new Promise((resolve, reject) => {
       try {
@@ -70,15 +95,17 @@
     });
   }
 
+  // Decodes one frame; we wait for onload because drawing a half-loaded image is abstract art nobody asked for.
   function loadImage(dataUrl) {
     return new Promise((resolve, reject) => {
       const img = new Image();
       img.onload = () => resolve(img);
-      img.onerror = () => reject(new Error('Failed to decode captured image frame.'));
+      img.onerror = () => reject(new Error(t('fpc_errDecodeFrame')));
       img.src = dataUrl;
     });
   }
 
+  // Turns a page title into a file name that every operating system will accept.
   function sanitizeFilename(name) {
     const clean = (name || 'capture')
       .replace(/[<>:"/\\|?*\x00-\x1f]/g, '-')
@@ -89,6 +116,7 @@
     return clean || 'saudalabs-capture';
   }
 
+  // Classic invisible link click. The URL is revoked a few seconds later, once the download has started.
   function downloadBlob(blob, filename) {
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
@@ -100,6 +128,7 @@
     setTimeout(() => URL.revokeObjectURL(url), 4000);
   }
 
+  // Switches tool, highlights its button and swaps the hint text.
   function setActiveTool(tool) {
     activeTool = tool;
     const map = {
@@ -114,35 +143,42 @@
     canvas.classList.toggle('mode-pan', tool === 'pan');
 
     const hints = {
-      blur: 'Drag any rectangle on the image to pixelate sensitive info (passwords, emails, prices). 100% local & free.',
-      highlight: 'Drag a translucent yellow highlight over key text or numbers.',
-      callout: 'Drag a crisp red callout border to draw attention to bugs or UI details.',
-      pan: 'View mode active — switch to Blur, Highlight, or Red Box to annotate.',
+      blur: 'fpc_hintBlur',
+      highlight: 'fpc_hintHighlight',
+      callout: 'fpc_hintCallout',
+      pan: 'fpc_hintPan',
     };
-    toolHint.textContent = hints[tool] || hints.blur;
+    toolHint.textContent = t(hints[tool] || hints.blur);
   }
 
   function updateUndoButton() {
     btnUndo.disabled = undoStack.length === 0;
   }
 
+  // Saves the pixels about to be changed, then trims the history by count and bytes.
   function pushUndoRegion(rx, ry, rw, rh) {
     const imageData = ctx.getImageData(rx, ry, rw, rh);
     undoStack.push({ rx, ry, rw, rh, imageData });
-    if (undoStack.length > MAX_UNDO) {
-      undoStack.shift();
+    undoBytes += imageData.data.length;
+    // Keep at least the latest entry so the last edit can always be undone.
+    while (undoStack.length > MAX_UNDO || (undoBytes > MAX_UNDO_BYTES && undoStack.length > 1)) {
+      undoBytes -= undoStack.shift().imageData.data.length;
     }
     updateUndoButton();
   }
 
+  // Puts the saved pixels back, as if nothing happened.
   function undoLast() {
     const entry = undoStack.pop();
     if (!entry) return;
+    undoBytes -= entry.imageData.data.length;
     ctx.putImageData(entry.imageData, entry.rx, entry.ry);
     updateUndoButton();
-    showToast('Undid last edit');
+    showToast(t('fpc_toastUndo'));
   }
 
+  // Pixelate by replacing each block with its average colour. Blocks are at least 10 px wide,
+  // so a blurred password stays a rumour.
   function applyPixelate(rx, ry, rw, rh) {
     const imgData = ctx.getImageData(rx, ry, rw, rh);
     const data = imgData.data;
@@ -189,6 +225,7 @@
     ctx.putImageData(imgData, rx, ry);
   }
 
+  // Translucent yellow marker pen with a thin edge, scaled by pixel ratio so it stays visible on sharp screens.
   function applyHighlight(rx, ry, rw, rh) {
     ctx.save();
     ctx.fillStyle = 'rgba(250, 204, 21, 0.36)';
@@ -199,6 +236,7 @@
     ctx.restore();
   }
 
+  // Red rectangle outline. The inset keeps the stroke inside the area you dragged.
   function applyCallout(rx, ry, rw, rh) {
     ctx.save();
     const lw = Math.max(3, Math.round(3 * dprScale));
@@ -208,6 +246,7 @@
     ctx.restore();
   }
 
+  // Mouse position on screen -> pixel on the canvas (the canvas is often displayed smaller than it really is).
   function clientToCanvasCoords(clientX, clientY) {
     const rect = canvas.getBoundingClientRect();
     const scaleX = canvas.width / Math.max(1, rect.width);
@@ -217,6 +256,7 @@
     return { x, y };
   }
 
+  // The dashed rectangle that follows the mouse while dragging, drawn in display pixels.
   function updatePreviewOverlay() {
     if (!dragging || !startCanvasPt || !curCanvasPt) {
       previewBox.style.display = 'none';
@@ -249,6 +289,7 @@
     }
   }
 
+  // Drag handling: mousedown starts, mousemove previews, mouseup applies the tool (tiny drags are treated as accidents).
   canvas.addEventListener('mousedown', (e) => {
     if (e.button !== 0 || activeTool === 'pan' || !canvas.width) return;
     e.preventDefault();
@@ -283,6 +324,7 @@
     else if (activeTool === 'callout') applyCallout(rx, ry, rw, rh);
   });
 
+  // Ctrl/Cmd+Z, the only shortcut, and the only one you will ever need.
   window.addEventListener('keydown', (e) => {
     if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z') {
       e.preventDefault();
@@ -290,6 +332,7 @@
     }
   });
 
+  // Toolbar wiring.
   toolBlur.addEventListener('click', () => setActiveTool('blur'));
   toolHighlight.addEventListener('click', () => setActiveTool('highlight'));
   toolCallout.addEventListener('click', () => setActiveTool('callout'));
@@ -300,14 +343,15 @@
     fitWidth = !fitWidth;
     canvas.classList.toggle('fit-width', fitWidth);
     btnZoom.classList.toggle('active', fitWidth);
-    btnZoom.textContent = fitWidth ? 'Fit Width' : '100% Zoom';
+    btnZoom.textContent = t(fitWidth ? 'fpc_zoomFit' : 'fpc_zoom100');
   });
 
+  // Exports. The JPG gets a white background first: JPEG has no transparency and would otherwise turn it black.
   btnPng.addEventListener('click', () => {
     canvas.toBlob((blob) => {
       if (!blob) return;
       downloadBlob(blob, `${sanitizeFilename(captureTitle)}.png`);
-      showToast('PNG downloaded');
+      showToast(t('fpc_toastPng'));
     }, 'image/png');
   });
 
@@ -322,30 +366,33 @@
     tmp.toBlob((blob) => {
       if (!blob) return;
       downloadBlob(blob, `${sanitizeFilename(captureTitle)}.jpg`);
-      showToast('JPG downloaded (92% quality)');
+      showToast(t('fpc_toastJpg'));
     }, 'image/jpeg', 0.92);
   });
 
+  // PDF export, as A4 pages or as one long page; errors land in the banner instead of vanishing.
   btnPdf.addEventListener('click', () => {
     try {
+      if (!canvas.width || !canvas.height) throw new Error(t('fpc_errEmptyCanvas'));
       const mode = pdfModeSel.value === 'single' ? 'single' : 'a4';
       const { bytes, pageCount } = pdfLib.buildPdfFromCanvas(canvas, { mode, quality: 0.92 });
       const blob = new Blob([bytes], { type: 'application/pdf' });
       downloadBlob(blob, `${sanitizeFilename(captureTitle)}.pdf`);
-      showToast(`PDF downloaded (${pageCount} ${pageCount === 1 ? 'page' : 'pages'})`);
+      showToast(pageCount === 1 ? t('fpc_toastPdfOne') : t('fpc_toastPdfMany', pageCount));
     } catch (err) {
-      showBanner(`PDF export failed: ${err && err.message ? err.message : err}`);
+      showBanner(t('fpc_pdfFailed', err && err.message ? err.message : err));
     }
   });
 
+  // Clipboard access can be refused by the browser; in that case we point at the download button.
   btnCopy.addEventListener('click', async () => {
     try {
       const blob = await new Promise((resolve) => canvas.toBlob(resolve, 'image/png'));
-      if (!blob) throw new Error('Could not encode PNG.');
+      if (!blob) throw new Error(t('fpc_errEncodePng'));
       await navigator.clipboard.write([new ClipboardItem({ 'image/png': blob })]);
-      showToast('Image copied to clipboard!');
+      showToast(t('fpc_toastCopied'));
     } catch (err) {
-      showToast('Clipboard blocked — use Download PNG');
+      showToast(t('fpc_toastClipboardBlocked'));
     }
   });
 
@@ -353,13 +400,22 @@
     window.print();
   });
 
+  // Closing or reloading with edits asks first: edits live only in this tab.
+  window.addEventListener('beforeunload', (e) => {
+    if (undoStack.length === 0) return;
+    e.preventDefault();
+    e.returnValue = '';
+  });
+
+  // Draws the capture on the canvas. Visible mode copies one frame, region mode crops it, and full-page mode
+  // places each frame at its scroll offset (scaled to device pixels) on a white page, clipped at the canvas height limit.
   async function renderCapturePayload(payload) {
     captureTitle = payload.title || 'saudalabs-capture';
     document.title = `${captureTitle} – Full Page Capture`;
 
     const frames = payload.frames || [];
     if (frames.length === 0) {
-      throw new Error('No screenshot frames found.');
+      throw new Error(t('fpc_errNoFrames'));
     }
 
     const images = await Promise.all(frames.map((f) => loadImage(f.dataUrl)));
@@ -408,30 +464,41 @@
       }
 
       if (meta.truncated) {
-        showBanner(
-          `Page exceeded safe browser canvas height limit (~${maxH.toLocaleString()} px). Top portion was captured cleanly without crashing.`
-        );
+        showBanner(t('fpc_bannerTruncated', maxH.toLocaleString()));
       }
     }
 
     dimsBadge.textContent = `${canvas.width} × ${canvas.height} px`;
   }
 
+  // The background sends frames without pixels; fetch each one in its own message.
+  async function fetchFrames(id, payload) {
+    const frames = payload.frames || [];
+    for (let i = 0; i < frames.length; i += 1) {
+      if (frames[i].dataUrl) continue;
+      const res = await sendRuntimeMessage({ type: 'SAUDALABS_FPC_GET_FRAME', id, index: i });
+      if (!res || !res.ok || !res.dataUrl) {
+        throw new Error((res && res.error) || t('fpc_errLoadCapture'));
+      }
+      frames[i].dataUrl = res.dataUrl;
+    }
+  }
+
+  // Entry point: find the capture id in the URL, get the header and the frames from the background, then render.
+  // If the background forgot the capture, extension storage may still remember it.
   async function init() {
     const params = new URLSearchParams(window.location.search);
     const id = params.get('id');
     if (!id) {
-      showBanner('No capture ID specified. Click the extension icon on any webpage to capture.');
-      dimsBadge.textContent = 'Ready';
+      showBanner(t('fpc_errNoId'));
+      dimsBadge.textContent = t('fpc_edReady');
       return;
     }
 
     try {
       const resp = await sendRuntimeMessage({ type: 'SAUDALABS_FPC_GET_CAPTURE', id });
       if (resp && resp.ok && resp.payload) {
-        if (api.storage && api.storage.local) {
-          api.storage.local.remove(`fpc_cap_${id}`).catch(() => {});
-        }
+        await fetchFrames(id, resp.payload);
         await renderCapturePayload(resp.payload);
         return;
       }
@@ -439,17 +506,19 @@
         const key = `fpc_cap_${id}`;
         const stored = await api.storage.local.get(key);
         if (stored && stored[key]) {
-          await api.storage.local.remove(key).catch(() => {});
           await renderCapturePayload(stored[key]);
           return;
         }
       }
-      throw new Error((resp && resp.error) || 'Could not load capture.');
+      throw new Error((resp && resp.error) || t('fpc_errLoadCapture'));
     } catch (err) {
       showBanner(err && err.message ? err.message : String(err));
-      dimsBadge.textContent = 'Error';
+      dimsBadge.textContent = t('fpc_edError');
     }
   }
 
+  applyStaticTexts();
   init();
+
+  // Congratulations, you reached the end of the editor: no pixel was harmed on the way.
 })();

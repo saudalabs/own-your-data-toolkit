@@ -1,6 +1,9 @@
+// A tiny PDF writer with no dependencies: each page is one JPEG image placed on a blank sheet.
+// Not pretty inside, but it opens everywhere, which is rather the point of a PDF.
 ((root) => {
   'use strict';
 
+  // Base64 -> bytes. Uses atob in the browser and Buffer in Node, which lets the tests run without a browser.
   function base64ToBytes(b64) {
     if (typeof atob === 'function') {
       const bin = atob(b64);
@@ -16,6 +19,7 @@
     throw new Error('No base64 decoder available');
   }
 
+  // PDF structure is plain ASCII, so a char code is a byte.
   function asciiBytes(str) {
     const out = new Uint8Array(str.length);
     for (let i = 0; i < str.length; i += 1) {
@@ -24,6 +28,7 @@
     return out;
   }
 
+  // Glues the pieces together into one buffer.
   function concatChunks(chunks, totalLen) {
     const out = new Uint8Array(totalLen);
     let offset = 0;
@@ -134,7 +139,8 @@
       pushAscii('\nendstream\nendobj\n');
     }
 
-    // Cross-reference table
+    // Cross-reference table: the PDF's index of byte offsets. One wrong digit and viewers
+    // shrug and 'repair' the file, so offsets are recorded exactly as each object is written.
     const xrefStart = byteLen;
     pushAscii(`xref\n0 ${totalObjects + 1}\n`);
     pushAscii('0000000000 65535 f \n');
@@ -151,6 +157,7 @@
     return concatChunks(chunks, byteLen);
   }
 
+  // Copies a horizontal slice of the canvas onto white (JPEG has no alpha) and returns it as JPEG bytes.
   function canvasSliceToJpeg(sourceCanvas, sx, sy, sw, sh, quality) {
     const tmp = document.createElement('canvas');
     tmp.width = sw;
@@ -234,6 +241,7 @@
     };
   }
 
+  // Browser: available as SAUDALABS_PDF_EXPORT. Node: via require(), mostly for testing.
   const exported = {
     assemblePdf,
     buildPdfFromCanvas,
@@ -244,4 +252,6 @@
     module.exports = exported;
   }
   root.SAUDALABS_PDF_EXPORT = exported;
+
+  // The end of the file: every byte accounted for, and you read all of them. Congratulations!
 })(typeof globalThis !== 'undefined' ? globalThis : this);

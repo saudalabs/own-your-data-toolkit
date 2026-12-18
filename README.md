@@ -18,6 +18,7 @@ One lightweight, modular Chromium (Chrome / Brave / Edge / Arc / Vivaldi) extens
 ## Privacy-First Architecture
 
 - **Zero mandatory host permissions on install**: every site module uses Manifest V3 `optional_host_permissions` and only asks for access to its specific domain when you toggle it ON.
+- **Access is given back**: switching a module OFF removes its site access, except for sites another active module still needs. AI Chat Exporter lists `x.com` because Grok lives at `x.com/i/grok`, and Chrome grants access per host, so X Bookmarks Export shares that grant.
 - **100% local execution**: zero external API calls, zero telemetry, zero accounts, zero paywalls.
 
 ## Load Unpacked in Chrome / Brave / Edge

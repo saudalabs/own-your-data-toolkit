@@ -1,0 +1,1455 @@
+{
+  "kit_extDescription": {
+    "message": "5 local privacy-first tools in 1 extension: Full Page Capture, YouTube Transcript, AI Chat, X Bookmarks & IG Top Posts."
+  },
+  "kit_subtitle": {
+    "message": "SaudaLabs Toolkit · v$1"
+  },
+  "kit_counter": {
+    "message": "$1 / $2 active"
+  },
+  "kit_pillActive": {
+    "message": "Active"
+  },
+  "kit_pillOff": {
+    "message": "Off"
+  },
+  "kit_switchEnable": {
+    "message": "Enable $1"
+  },
+  "kit_switchDisable": {
+    "message": "Disable $1"
+  },
+  "kit_openCurrent": {
+    "message": "Open on current tab"
+  },
+  "kit_enableOpen": {
+    "message": "Enable & Open on current tab"
+  },
+  "kit_capFull": {
+    "message": "Capture Full Page"
+  },
+  "kit_capVisible": {
+    "message": "Visible Area"
+  },
+  "kit_capRegion": {
+    "message": "Select Region"
+  },
+  "kit_noticePermDeclined": {
+    "message": "Permission declined for $1. Nothing was enabled."
+  },
+  "kit_noticeUpdateFailed": {
+    "message": "Could not update $1: $2"
+  },
+  "kit_noticePermRequired": {
+    "message": "Permission required to run $1 on this site."
+  },
+  "kit_noticeReloadOnce": {
+    "message": "Reload the tab once if $1 did not open yet."
+  },
+  "kit_noticeReloadActivate": {
+    "message": "Reload this tab once to activate $1."
+  },
+  "kit_noticeReloadToFinish": {
+    "message": "$1 is off. Reload any open tabs of that site to stop it completely."
+  },
+  "kit_noticeScrolling": {
+    "message": "Scrolling & stitching page… keep this tab open."
+  },
+  "kit_noticeVisible": {
+    "message": "Capturing visible area…"
+  },
+  "kit_noticeRegion": {
+    "message": "Drag on the page to select capture region…"
+  },
+  "kit_footerText": {
+    "message": "100% free & local by SaudaLabs · Zero tracking"
+  },
+  "kit_footerLink": {
+    "message": "Support or request the next module ↗"
+  },
+  "kit_subInstagram": {
+    "message": "Sort profiles by likes, comments & views · CSV/JSON"
+  },
+  "kit_subYoutube": {
+    "message": "Search, copy & export TXT, Markdown & SRT"
+  },
+  "kit_subXBookmarks": {
+    "message": "Search, filter & export /i/bookmarks & /i/history"
+  },
+  "kit_subAiChat": {
+    "message": "ChatGPT, Claude, Gemini, Grok & Perplexity"
+  },
+  "kit_subCapture": {
+    "message": "Entire page, visible, region · PNG/JPG/PDF + Blur"
+  },
+  "kit_errUnknownModule": {
+    "message": "Unknown module"
+  },
+  "kit_errNoPermission": {
+    "message": "Host permission not granted"
+  },
+  "fpc_edTitle": {
+    "message": "Capture Editor – Full Page Capture by SaudaLabs"
+  },
+  "fpc_edLoading": {
+    "message": "Loading…"
+  },
+  "fpc_edReady": {
+    "message": "Ready"
+  },
+  "fpc_edError": {
+    "message": "Error"
+  },
+  "fpc_toolBlur": {
+    "message": "Blur / Pixelate"
+  },
+  "fpc_toolBlurTip": {
+    "message": "Drag to pixelate sensitive info"
+  },
+  "fpc_toolHighlight": {
+    "message": "Highlight"
+  },
+  "fpc_toolHighlightTip": {
+    "message": "Drag yellow highlight box"
+  },
+  "fpc_toolCallout": {
+    "message": "Red Box"
+  },
+  "fpc_toolCalloutTip": {
+    "message": "Drag red callout border"
+  },
+  "fpc_toolPan": {
+    "message": "View"
+  },
+  "fpc_toolPanTip": {
+    "message": "Inspect without drawing"
+  },
+  "fpc_undo": {
+    "message": "Undo"
+  },
+  "fpc_undoTip": {
+    "message": "Undo last edit (Ctrl+Z)"
+  },
+  "fpc_zoomTip": {
+    "message": "Toggle Fit Width / 100%"
+  },
+  "fpc_zoomFit": {
+    "message": "Fit Width"
+  },
+  "fpc_zoom100": {
+    "message": "100% Zoom"
+  },
+  "fpc_dlPng": {
+    "message": "Download PNG"
+  },
+  "fpc_dlJpg": {
+    "message": "Download JPG"
+  },
+  "fpc_pdfModeTip": {
+    "message": "PDF page layout"
+  },
+  "fpc_pdfA4": {
+    "message": "PDF: A4 Pages"
+  },
+  "fpc_pdfSingle": {
+    "message": "PDF: Single Page"
+  },
+  "fpc_dlPdf": {
+    "message": "Download PDF"
+  },
+  "fpc_copy": {
+    "message": "Copy Image"
+  },
+  "fpc_print": {
+    "message": "Print"
+  },
+  "fpc_hintBlur": {
+    "message": "Drag any rectangle on the image to pixelate sensitive info (passwords, emails, prices). 100% local & free."
+  },
+  "fpc_hintHighlight": {
+    "message": "Drag a translucent yellow highlight over key text or numbers."
+  },
+  "fpc_hintCallout": {
+    "message": "Drag a crisp red callout border to draw attention to bugs or UI details."
+  },
+  "fpc_hintPan": {
+    "message": "View mode active — switch to Blur, Highlight, or Red Box to annotate."
+  },
+  "fpc_kofiText": {
+    "message": "100% free & open source by SaudaLabs — if this saved you time, buy a coffee or request a feature on Ko-fi ☕"
+  },
+  "fpc_kofiLink": {
+    "message": "Support on Ko-fi ↗"
+  },
+  "fpc_toastUndo": {
+    "message": "Undid last edit"
+  },
+  "fpc_toastPng": {
+    "message": "PNG downloaded"
+  },
+  "fpc_toastJpg": {
+    "message": "JPG downloaded (92% quality)"
+  },
+  "fpc_toastPdfOne": {
+    "message": "PDF downloaded (1 page)"
+  },
+  "fpc_toastPdfMany": {
+    "message": "PDF downloaded ($1 pages)"
+  },
+  "fpc_pdfFailed": {
+    "message": "PDF export failed: $1"
+  },
+  "fpc_toastCopied": {
+    "message": "Image copied to clipboard!"
+  },
+  "fpc_toastClipboardBlocked": {
+    "message": "Clipboard blocked — use Download PNG"
+  },
+  "fpc_errEncodePng": {
+    "message": "Could not encode PNG."
+  },
+  "fpc_errEmptyCanvas": {
+    "message": "Cannot export empty canvas to PDF"
+  },
+  "fpc_errDecodeFrame": {
+    "message": "Failed to decode captured image frame."
+  },
+  "fpc_errNoFrames": {
+    "message": "No screenshot frames found."
+  },
+  "fpc_bannerTruncated": {
+    "message": "Page exceeded safe browser canvas height limit (~$1 px). Top portion was captured cleanly without crashing."
+  },
+  "fpc_errNoId": {
+    "message": "No capture ID specified. Click the extension icon on any webpage to capture."
+  },
+  "fpc_errLoadCapture": {
+    "message": "Could not load capture."
+  },
+  "fpc_errExpired": {
+    "message": "Capture expired or not found."
+  },
+  "fpc_errNoActiveTab": {
+    "message": "No active browser tab found."
+  },
+  "fpc_errRestrictedFull": {
+    "message": "Browser internal pages and extension stores cannot be scrolled/captured."
+  },
+  "fpc_errMetrics": {
+    "message": "Could not inspect page dimensions."
+  },
+  "fpc_errRestrictedRegion": {
+    "message": "Cannot inject region selector on browser internal pages or stores."
+  },
+  "fpc_errUnknownMode": {
+    "message": "Unknown capture mode: $1"
+  },
+  "fpc_errCaptureTab": {
+    "message": "Could not capture visible tab"
+  },
+  "fpc_errCaptureFailed": {
+    "message": "Capture failed."
+  },
+  "fpc_regionBanner": {
+    "message": "Drag to select capture region · Press Esc to cancel"
+  },
+  "ai_launcher_tab": {
+    "message": "AI"
+  },
+  "ai_export_chat": {
+    "message": "Export Chat"
+  },
+  "ai_export_all_chats": {
+    "message": "Export All Chats"
+  },
+  "ai_header_btn_tip": {
+    "message": "Export this chat or batch-export all chats (MD / TXT / JSON / HTML)"
+  },
+  "ai_kofi_title": {
+    "message": "☕ 100% free, open & private (SaudaLabs)"
+  },
+  "ai_kofi_text": {
+    "message": "Saved you time or want a feature? Support indie development on Ko-fi."
+  },
+  "ai_kofi_support": {
+    "message": "☕ Support on Ko-fi ↗"
+  },
+  "ai_footer_local": {
+    "message": "100% local in your browser · Zero data collected"
+  },
+  "ai_footer_support": {
+    "message": "☕ Support or request features on Ko-fi ↗"
+  },
+  "ai_flash_copied": {
+    "message": "Copied!"
+  },
+  "ai_flash_failed": {
+    "message": "Failed"
+  },
+  "ai_flash_saved": {
+    "message": "Saved"
+  },
+  "ai_search_messages": {
+    "message": "Search messages..."
+  },
+  "ai_chk_user": {
+    "message": "User"
+  },
+  "ai_chk_ai": {
+    "message": "AI"
+  },
+  "ai_chk_thinking": {
+    "message": "Thinking"
+  },
+  "ai_thinking_tip": {
+    "message": "Include Claude / ChatGPT thinking & reasoning blocks (fetched directly from session API — no need to expand them on page)"
+  },
+  "ai_copy_md": {
+    "message": "Copy MD"
+  },
+  "ai_help_copy_title": {
+    "message": "Copy Markdown"
+  },
+  "ai_help_copy_body": {
+    "message": "Copies formatted Markdown with code blocks straight to clipboard."
+  },
+  "ai_help_md_title": {
+    "message": "Markdown (.md)"
+  },
+  "ai_help_md_body": {
+    "message": "Obsidian/Notion note with title, source URL, and preserved code blocks."
+  },
+  "ai_help_txt_title": {
+    "message": "Plain Text (.txt)"
+  },
+  "ai_help_txt_body": {
+    "message": "Clean text with [USER]/[AI] labels — opens in Notepad or Word."
+  },
+  "ai_help_json_title": {
+    "message": "JSON (.json)"
+  },
+  "ai_help_json_body": {
+    "message": "Full structured backup with metadata, Markdown, and plain text."
+  },
+  "ai_help_html_title": {
+    "message": "Printable HTML (.html)"
+  },
+  "ai_help_html_body": {
+    "message": "Standalone offline webpage with styled cards — press Ctrl+P to save as PDF."
+  },
+  "ai_help_refresh_title": {
+    "message": "Refresh"
+  },
+  "ai_help_refresh_body": {
+    "message": "Re-read the active conversation from the page/session."
+  },
+  "ai_loading_title": {
+    "message": "Loading..."
+  },
+  "ai_loading_help": {
+    "message": "Reading conversation locally from your active session..."
+  },
+  "ai_loading_body": {
+    "message": "Loading current conversation locally..."
+  },
+  "ai_empty_no_messages": {
+    "message": "No messages found in the open view yet. Open a chat (or switch to the \"All Chats (Batch)\" tab to export any conversation directly!)."
+  },
+  "ai_empty_no_match": {
+    "message": "No messages match your search or role filter."
+  },
+  "ai_role_user": {
+    "message": "User"
+  },
+  "ai_msg_copy": {
+    "message": "Copy"
+  },
+  "ai_help_selected_one": {
+    "message": "$p1$ chat selected",
+    "placeholders": {
+      "p1": {
+        "content": "$1"
+      }
+    }
+  },
+  "ai_help_selected_other": {
+    "message": "$p1$ chats selected",
+    "placeholders": {
+      "p1": {
+        "content": "$1"
+      }
+    }
+  },
+  "ai_help_found": {
+    "message": "$p1$ chats found",
+    "placeholders": {
+      "p1": {
+        "content": "$1"
+      }
+    }
+  },
+  "ai_help_batch_default": {
+    "message": "Check the chats you want and export them all in one Markdown, TXT, or JSON file."
+  },
+  "ai_help_msgs_words": {
+    "message": "$p1$ messages · $p2$ words",
+    "placeholders": {
+      "p1": {
+        "content": "$1"
+      },
+      "p2": {
+        "content": "$2"
+      }
+    }
+  },
+  "ai_help_hover": {
+    "message": "Hover over any export button to see what format and fields it outputs."
+  },
+  "ai_batch_unsupported": {
+    "message": "Batch API is supported on ChatGPT & Claude. Click any chat below to open and export it."
+  },
+  "ai_batch_loading": {
+    "message": "Loading your $p1$ conversations locally...",
+    "placeholders": {
+      "p1": {
+        "content": "$1"
+      }
+    }
+  },
+  "ai_batch_loaded": {
+    "message": "Loaded $p1$ conversations locally. Select any and export all at once.",
+    "placeholders": {
+      "p1": {
+        "content": "$1"
+      }
+    }
+  },
+  "ai_batch_none": {
+    "message": "No conversations returned yet. Make sure you are signed in to $p1$.",
+    "placeholders": {
+      "p1": {
+        "content": "$1"
+      }
+    }
+  },
+  "ai_batch_load_failed": {
+    "message": "Could not load $p1$ conversation list.",
+    "placeholders": {
+      "p1": {
+        "content": "$1"
+      }
+    }
+  },
+  "ai_batch_selected_latest": {
+    "message": "Selected the $p1$ most recent matching chats.",
+    "placeholders": {
+      "p1": {
+        "content": "$1"
+      }
+    }
+  },
+  "ai_batch_fetching": {
+    "message": "Fetching $p1$ / $p2$: $p3$...",
+    "placeholders": {
+      "p1": {
+        "content": "$1"
+      },
+      "p2": {
+        "content": "$2"
+      },
+      "p3": {
+        "content": "$3"
+      }
+    }
+  },
+  "ai_batch_none_fetched": {
+    "message": "No messages could be fetched for the selected chats."
+  },
+  "ai_batch_summary_done": {
+    "message": "Exported $p1$ of $p2$",
+    "placeholders": {
+      "p1": {
+        "content": "$1"
+      },
+      "p2": {
+        "content": "$2"
+      }
+    }
+  },
+  "ai_batch_summary_failed": {
+    "message": "; $p1$ failed: $p2$",
+    "placeholders": {
+      "p1": {
+        "content": "$1"
+      },
+      "p2": {
+        "content": "$2"
+      }
+    }
+  },
+  "ai_batch_summary_empty": {
+    "message": "; $p1$ empty",
+    "placeholders": {
+      "p1": {
+        "content": "$1"
+      }
+    }
+  },
+  "ai_search_chats": {
+    "message": "Search $p1$ chats or projects...",
+    "placeholders": {
+      "p1": {
+        "content": "$1"
+      }
+    }
+  },
+  "ai_filter_project_tip": {
+    "message": "Filter chats by Project folder"
+  },
+  "ai_all_projects": {
+    "message": "All Projects ($p1$)",
+    "placeholders": {
+      "p1": {
+        "content": "$1"
+      }
+    }
+  },
+  "ai_project_general": {
+    "message": "General"
+  },
+  "ai_batch_thinking_tip": {
+    "message": "Include Claude / ChatGPT thinking blocks in batch export"
+  },
+  "ai_latest_label": {
+    "message": "Latest:"
+  },
+  "ai_latest_tip": {
+    "message": "Type how many latest chats to select (e.g. 10, 25, 50) and click Latest"
+  },
+  "ai_pick": {
+    "message": "Pick"
+  },
+  "ai_pick_title": {
+    "message": "Select Latest N Chats"
+  },
+  "ai_pick_body": {
+    "message": "Selects the N most recent chats (in current project/search filter) for 1-click batch export."
+  },
+  "ai_all": {
+    "message": "All"
+  },
+  "ai_all_title": {
+    "message": "Select All Shown"
+  },
+  "ai_all_body": {
+    "message": "Checks every conversation currently visible in the list (great for exporting a whole Project folder!)."
+  },
+  "ai_none": {
+    "message": "None"
+  },
+  "ai_none_title": {
+    "message": "Clear Selection"
+  },
+  "ai_none_body": {
+    "message": "Unchecks all selected conversations."
+  },
+  "ai_export_md": {
+    "message": "Export MD ($p1$)",
+    "placeholders": {
+      "p1": {
+        "content": "$1"
+      }
+    }
+  },
+  "ai_bmd_title": {
+    "message": "Batch Markdown (.md)"
+  },
+  "ai_bmd_body": {
+    "message": "Fetches all checked chats in 1 go and downloads one combined .md archive (Obsidian/Notion ready)."
+  },
+  "ai_bjson_title": {
+    "message": "Batch JSON (.json)"
+  },
+  "ai_bjson_body": {
+    "message": "Downloads all checked chats as a single structured .json archive."
+  },
+  "ai_btxt_title": {
+    "message": "Batch TXT (.txt)"
+  },
+  "ai_btxt_body": {
+    "message": "Downloads all checked chats as a single plain-text file."
+  },
+  "ai_stop": {
+    "message": "Stop"
+  },
+  "ai_more_title": {
+    "message": "Load 50 Older Chats"
+  },
+  "ai_more_body": {
+    "message": "Loads the next 50 conversations from your ChatGPT history."
+  },
+  "ai_list_loading": {
+    "message": "Loading your conversation list locally..."
+  },
+  "ai_list_nomatch": {
+    "message": "No chats matched \"$p1$\".",
+    "placeholders": {
+      "p1": {
+        "content": "$1"
+      }
+    }
+  },
+  "ai_list_empty": {
+    "message": "No conversations found yet."
+  },
+  "ai_open": {
+    "message": "Open ↗"
+  },
+  "ai_tab_current": {
+    "message": "Current Chat"
+  },
+  "ai_tab_all": {
+    "message": "☰ All Chats (Batch)"
+  },
+  "ai_tab_all_tip": {
+    "message": "Search, filter by Project, pick Latest N, and batch-export multiple chats at once"
+  },
+  "ai_untitled_chat": {
+    "message": "Untitled Chat"
+  },
+  "ai_untitled_project_chat": {
+    "message": "Untitled Project Chat"
+  },
+  "ai_untitled_claude_chat": {
+    "message": "Untitled Claude Chat"
+  },
+  "ai_sidebar": {
+    "message": "Sidebar"
+  },
+  "yt_name": {
+    "message": "YouTube Transcript Exporter"
+  },
+  "yt_unknownTrack": {
+    "message": "Unknown"
+  },
+  "yt_videoFallback": {
+    "message": "YouTube Video ($1)"
+  },
+  "yt_scopeMatchOne": {
+    "message": "$1 matching line"
+  },
+  "yt_scopeMatchMany": {
+    "message": "$1 matching lines"
+  },
+  "yt_scopeAllOne": {
+    "message": "all $1 line"
+  },
+  "yt_scopeAllMany": {
+    "message": "all $1 lines"
+  },
+  "yt_styleTs": {
+    "message": "with [MM:SS] timestamps"
+  },
+  "yt_stylePara": {
+    "message": "grouped into clean paragraphs (no timestamps)"
+  },
+  "yt_styleLines": {
+    "message": "one line per caption (no timestamps)"
+  },
+  "yt_helpCopyTitle": {
+    "message": "Copy Clean to Clipboard — $1"
+  },
+  "yt_helpCopyBody": {
+    "message": "Copies $1 $2 straight to your clipboard so you can paste into Docs, Notion, or AI chats — no file downloaded."
+  },
+  "yt_helpTxtTitle": {
+    "message": "Plain Text (.txt) — $1"
+  },
+  "yt_helpTxtBody": {
+    "message": "Downloads a lightweight .txt file with $1 $2. Opens in Notepad, Word, or any text editor."
+  },
+  "yt_helpMdTitle": {
+    "message": "Markdown (.md) — $1"
+  },
+  "yt_helpMdBody": {
+    "message": "Best for Obsidian, Notion, or study notes. Includes video title, channel, link, and $1."
+  },
+  "yt_helpMdLinks": {
+    "message": "clickable YouTube timestamp links [MM:SS] for every line"
+  },
+  "yt_helpSrtTitle": {
+    "message": "Subtitles (.srt) — $1"
+  },
+  "yt_helpSrtBody": {
+    "message": "Standard subtitle file with exact start --> end timecodes (00:00:00,000). Ready for video editors (Premiere, DaVinci, CapCut, VLC)."
+  },
+  "yt_helpReadyTitle": {
+    "message": "Ready to export $1"
+  },
+  "yt_helpDefaultBody": {
+    "message": "Hover over any export button above to see what file format it creates and what text/timestamps are included."
+  },
+  "yt_openTitle": {
+    "message": "Open YouTube Transcript Exporter"
+  },
+  "yt_transcript": {
+    "message": "Transcript"
+  },
+  "yt_openBtnTitle": {
+    "message": "Search, copy & export this video transcript"
+  },
+  "yt_collapseTitle": {
+    "message": "Collapse button to side edge"
+  },
+  "yt_collapseLabel": {
+    "message": "Collapse button"
+  },
+  "yt_kofiTitle": {
+    "message": "☕ 100% free, open & private — built by an indie maker (SaudaLabs)"
+  },
+  "yt_kofiText": {
+    "message": "Saved you time, or want a feature / custom tweak? Say hi or support development on Ko-fi."
+  },
+  "yt_kofiSupport": {
+    "message": "☕ Support or Request on Ko-fi ↗"
+  },
+  "yt_kofiDismiss": {
+    "message": "Dismiss support card"
+  },
+  "yt_localNote": {
+    "message": "100% local in your browser · Zero data collected"
+  },
+  "yt_kofiSupportMini": {
+    "message": "☕ Support or request features on Ko-fi ↗"
+  },
+  "yt_badge": {
+    "message": "100% Local · No Tracking"
+  },
+  "yt_statsLoading": {
+    "message": "Loading transcript..."
+  },
+  "yt_loadingBody": {
+    "message": "Fetching transcript tracks locally from YouTube..."
+  },
+  "yt_statsUnavailable": {
+    "message": "Transcript unavailable"
+  },
+  "yt_retry": {
+    "message": "Retry"
+  },
+  "yt_readPanel": {
+    "message": "Read from YouTube Panel"
+  },
+  "yt_statsZero": {
+    "message": "0 segments"
+  },
+  "yt_noLines": {
+    "message": "No transcript lines found for this video."
+  },
+  "yt_statsMatchOne": {
+    "message": "$1 matching line of $2 · $3 words"
+  },
+  "yt_statsMatchMany": {
+    "message": "$1 matching lines of $2 · $3 words"
+  },
+  "yt_statsLines": {
+    "message": "$1 lines · $2 words"
+  },
+  "yt_noMatch": {
+    "message": "No lines matched \"$1\"."
+  },
+  "yt_jumpTo": {
+    "message": "Jump video to $1"
+  },
+  "yt_showMore": {
+    "message": "Show more lines ($1 remaining — exports always include all $2)"
+  },
+  "yt_defaultTrack": {
+    "message": "Default track"
+  },
+  "yt_autoSuffix": {
+    "message": " (auto)"
+  },
+  "yt_errBlocked": {
+    "message": "YouTube blocked direct caption download for this track. Click \"Read from YouTube Panel\" to capture it directly from the page."
+  },
+  "yt_errNoPanel": {
+    "message": "Could not find a transcript panel on this video. Make sure this video has captions/transcript enabled on YouTube."
+  },
+  "yt_errNoCaptions": {
+    "message": "No captions or transcript were found for this video. If the video has captions, click \"Read from YouTube Panel\" or \"Retry\"."
+  },
+  "yt_close": {
+    "message": "Close (Esc)"
+  },
+  "yt_searchPlaceholder": {
+    "message": "Search keywords in transcript..."
+  },
+  "yt_trackTitle": {
+    "message": "Caption language track"
+  },
+  "yt_onlyMatches": {
+    "message": "Only matches"
+  },
+  "yt_timestamps": {
+    "message": "Timestamps"
+  },
+  "yt_paragraphs": {
+    "message": "Paragraphs"
+  },
+  "yt_ready": {
+    "message": "Ready"
+  },
+  "yt_copyClean": {
+    "message": "Copy Clean"
+  },
+  "yt_copied": {
+    "message": "Copied!"
+  },
+  "yt_copyFailed": {
+    "message": "Copy failed"
+  },
+  "yt_downloadTxt": {
+    "message": "Download TXT"
+  },
+  "yt_downloadMd": {
+    "message": "Download MD"
+  },
+  "yt_downloadSrt": {
+    "message": "Download SRT"
+  },
+  "yt_savedTxt": {
+    "message": "Saved TXT"
+  },
+  "yt_savedMd": {
+    "message": "Saved MD"
+  },
+  "yt_savedSrt": {
+    "message": "Saved SRT"
+  },
+  "yt_actionBtnTitle": {
+    "message": "Search, copy & download video transcript (TXT / MD / SRT)"
+  },
+  "yt_openFirst": {
+    "message": "Open any YouTube video (/watch or /shorts) first, then click this icon or the \"Transcript\" button below the video."
+  },
+  "x_name": {
+    "message": "Bookmarks Search & Export for X"
+  },
+  "x_kofiSupportMini": {
+    "message": "☕ Support or request features on Ko-fi ↗"
+  },
+  "x_statusHint": {
+    "message": "Click \"Auto-Scroll & Collect\" to capture all your bookmarks locally."
+  },
+  "x_statusLoaded": {
+    "message": "Loaded $1 saved posts from local cache."
+  },
+  "x_statusCapturedOne": {
+    "message": "Captured $1 new post ($2 total saved locally)."
+  },
+  "x_statusCapturedMany": {
+    "message": "Captured $1 new posts ($2 total saved locally)."
+  },
+  "x_statusAllCaptured": {
+    "message": "All visible posts already captured ($1 total)."
+  },
+  "x_statusCleared": {
+    "message": "Local cache cleared."
+  },
+  "x_statusStopped": {
+    "message": "Stopped at $1 bookmarks (saved locally)."
+  },
+  "x_statusLeftPage": {
+    "message": "Stopped: you left the bookmarks page. $1 bookmarks kept (saved locally)."
+  },
+  "x_statusDone": {
+    "message": "Done! Collected up to $1 bookmarks ($2 saved locally)."
+  },
+  "x_statusFinished": {
+    "message": "Finished! $1 bookmarks collected & saved locally."
+  },
+  "x_cacheFull": {
+    "message": "The local cache is full or unavailable, so export now to keep everything."
+  },
+  "x_showing": {
+    "message": " · Showing $1 of $2"
+  },
+  "x_bookmarkOne": {
+    "message": "bookmark"
+  },
+  "x_bookmarkMany": {
+    "message": "bookmarks"
+  },
+  "x_helpCsvTitle": {
+    "message": "Spreadsheet (.csv) — $1 $2"
+  },
+  "x_helpCsvBody": {
+    "message": "Opens directly in Excel or Google Sheets. Includes $1 matching $2 with columns: Order, Date, Author, @Handle, Media Type, Likes, Reposts, Replies, Views, Full Text, Expanded Links, and Direct Post URL."
+  },
+  "x_helpJsonTitle": {
+    "message": "Structured JSON (.json) — $1 $2"
+  },
+  "x_helpJsonBody": {
+    "message": "Best for full backups, scripts, or importing into other tools. Saves every field (author, date, metrics, full text, thumbnails, links, and direct URL) for $1 matching $2."
+  },
+  "x_helpMdTitle": {
+    "message": "Markdown (.md) — $1 $2"
+  },
+  "x_helpMdBody": {
+    "message": "Ready for Obsidian or Notion. Formats each of the $1 matching $2 with author heading, date, full post text, engagement stats, and clickable links."
+  },
+  "x_helpTargetLatest": {
+    "message": "the latest $1 bookmarks"
+  },
+  "x_helpTargetAll": {
+    "message": "all your bookmarks"
+  },
+  "x_helpCollectTitleLatest": {
+    "message": "Auto-Scroll & Collect (Latest $1)"
+  },
+  "x_helpCollectTitleAll": {
+    "message": "Auto-Scroll & Collect (All)"
+  },
+  "x_helpCollectBody": {
+    "message": "Minimizes this window into a slim bottom bar, smoothly scrolls X to capture $1 natively, and reopens automatically when done. Leave \"Max\" empty to collect everything."
+  },
+  "x_helpVisibleTitle": {
+    "message": "Capture Visible Posts"
+  },
+  "x_helpVisibleBody": {
+    "message": "Instantly grabs all posts currently rendered on the page without scrolling — handy if you already scrolled manually."
+  },
+  "x_helpReadyTitle": {
+    "message": "Ready to export $1 matching $2"
+  },
+  "x_helpStartTitle": {
+    "message": "Collect your bookmarks to start searching & exporting"
+  },
+  "x_helpDefaultBody": {
+    "message": "Hover over Auto-Scroll, CSV, JSON, or Markdown above to see what each option does and which fields are included."
+  },
+  "x_openTitle": {
+    "message": "Open Bookmarks Search & Export"
+  },
+  "x_exportBookmarks": {
+    "message": "Export Bookmarks"
+  },
+  "x_collapseTitle": {
+    "message": "Collapse button to side edge"
+  },
+  "x_kofiTitle": {
+    "message": "☕ 100% free, open & private — built by an indie maker (SaudaLabs)"
+  },
+  "x_kofiText": {
+    "message": "Saved you time, or want a feature / custom tweak? Say hi or support development on Ko-fi."
+  },
+  "x_kofiSupport": {
+    "message": "☕ Support or Request on Ko-fi ↗"
+  },
+  "x_kofiDismiss": {
+    "message": "Dismiss support card"
+  },
+  "x_localNote": {
+    "message": "100% local in your browser · Zero data collected"
+  },
+  "x_emptyNone": {
+    "message": "No bookmarks captured yet. Click \"Auto-Scroll & Collect All\" to gather your entire saved list automatically, or scroll the page manually."
+  },
+  "x_emptyNoMatch": {
+    "message": "No bookmarks match your current search or filter."
+  },
+  "x_noText": {
+    "message": "(No text — media/link post)"
+  },
+  "x_copyText": {
+    "message": "Copy Text"
+  },
+  "x_copyLink": {
+    "message": "Copy Link"
+  },
+  "x_copied": {
+    "message": "Copied!"
+  },
+  "x_failed": {
+    "message": "Failed"
+  },
+  "x_open": {
+    "message": "Open ↗"
+  },
+  "x_showMore": {
+    "message": "Show more ($1 remaining)"
+  },
+  "x_liveCollecting": {
+    "message": "Collecting bookmarks..."
+  },
+  "x_liveStop": {
+    "message": "Stop & View Results"
+  },
+  "x_liveLatest": {
+    "message": "Collecting latest $1… $2 / $1 posts"
+  },
+  "x_liveAll": {
+    "message": "Auto-scrolling X… $1 saved posts collected"
+  },
+  "x_subtitle": {
+    "message": "100% local in your browser · Works on x.com/i/history & /i/bookmarks"
+  },
+  "x_close": {
+    "message": "Close (Esc)"
+  },
+  "x_searchPlaceholder": {
+    "message": "Search bookmarks by text, @handle, hashtag, or link..."
+  },
+  "x_filterAll": {
+    "message": "All"
+  },
+  "x_filterPhotos": {
+    "message": "Photos"
+  },
+  "x_filterVideos": {
+    "message": "Videos"
+  },
+  "x_filterLinks": {
+    "message": "Links"
+  },
+  "x_filterText": {
+    "message": "Text"
+  },
+  "x_mediaPhoto": {
+    "message": "Photo"
+  },
+  "x_mediaVideo": {
+    "message": "Video"
+  },
+  "x_mediaLink": {
+    "message": "Link"
+  },
+  "x_mediaText": {
+    "message": "Text"
+  },
+  "x_sortOrder": {
+    "message": "Sort: Saved Order"
+  },
+  "x_sortNewest": {
+    "message": "Sort: Newest Post"
+  },
+  "x_sortOldest": {
+    "message": "Sort: Oldest Post"
+  },
+  "x_sortLikes": {
+    "message": "Sort: Most Likes"
+  },
+  "x_sortReposts": {
+    "message": "Sort: Most Reposts"
+  },
+  "x_sortViews": {
+    "message": "Sort: Most Views"
+  },
+  "x_limitTitle": {
+    "message": "Optional: type how many latest bookmarks to collect (e.g. 50). Leave blank for All."
+  },
+  "x_limitLabel": {
+    "message": "Max:"
+  },
+  "x_limitPlaceholder": {
+    "message": "All"
+  },
+  "x_collectAll": {
+    "message": "Auto-Scroll & Collect All"
+  },
+  "x_collectLatest": {
+    "message": "Auto-Scroll Latest $1"
+  },
+  "x_captureVisible": {
+    "message": "Capture Visible"
+  },
+  "x_saved": {
+    "message": "Saved"
+  },
+  "x_clear": {
+    "message": "Clear"
+  },
+  "x_clearTitle": {
+    "message": "Clear local bookmark cache"
+  },
+  "x_export": {
+    "message": "Export"
+  },
+  "x_headerBtnTitle": {
+    "message": "Search, filter & export your X bookmarks (CSV / JSON / Markdown)"
+  },
+  "x_openFirst": {
+    "message": "Open x.com/i/bookmarks (or x.com/i/history) using the button below, then click Export or this toolbar icon."
+  },
+  "ig_err_rate_limit": {
+    "message": "Instagram rate-limited requests. Please wait a few minutes and try again."
+  },
+  "ig_err_http": {
+    "message": "Instagram returned error $1. Make sure you are signed in and the profile is accessible."
+  },
+  "ig_err_api": {
+    "message": "Instagram error: $1"
+  },
+  "ig_err_unexpected": {
+    "message": "Unexpected response from Instagram. This profile may be private or require sign-in."
+  },
+  "ig_err_fetch_failed": {
+    "message": "Could not fetch posts."
+  },
+  "ig_brand": {
+    "message": "🔥 Top Posts"
+  },
+  "ig_launcher_show": {
+    "message": "Show Top Posts button"
+  },
+  "ig_launcher_open_title": {
+    "message": "Analyze top posts for @$1"
+  },
+  "ig_launcher_hide_title": {
+    "message": "Hide button (minimizes to right edge)"
+  },
+  "ig_launcher_hide_aria": {
+    "message": "Hide Top Posts button"
+  },
+  "ig_type_photo": {
+    "message": "Photo"
+  },
+  "ig_type_video": {
+    "message": "Video"
+  },
+  "ig_type_carousel": {
+    "message": "Carousel"
+  },
+  "ig_pill_all": {
+    "message": "All"
+  },
+  "ig_pill_photos": {
+    "message": "Photos"
+  },
+  "ig_pill_videos": {
+    "message": "Videos"
+  },
+  "ig_pill_carousels": {
+    "message": "Carousels"
+  },
+  "ig_scope_all_one": {
+    "message": "all $1 matching post"
+  },
+  "ig_scope_all_many": {
+    "message": "all $1 matching posts"
+  },
+  "ig_scope_top_one": {
+    "message": "the Top $1 matching post"
+  },
+  "ig_scope_top_many": {
+    "message": "the Top $1 matching posts"
+  },
+  "ig_help_csv_title": {
+    "message": "Spreadsheet (.csv) — $1"
+  },
+  "ig_help_csv_body": {
+    "message": "Opens directly in Excel or Google Sheets. Includes $1 using your current sort, type filters & search. Columns: Rank, Direct Instagram Link, Type, Date, Likes, Comments, Views, Engagement Score, and full Caption."
+  },
+  "ig_help_json_title": {
+    "message": "Structured data (.json) — $1"
+  },
+  "ig_help_json_body": {
+    "message": "Best for backups, scripts, or importing into other tools. Includes scan details (username, sort order, active filters, search term) plus $1 with every metric, direct Instagram link, and full caption."
+  },
+  "ig_help_txt_title": {
+    "message": "Plain text captions (.txt) — $1"
+  },
+  "ig_help_txt_body": {
+    "message": "Downloads text only (no images) for $1. Each post includes rank, likes/comments/views, date, direct Instagram link, and full caption — separated by a dashed line (----)."
+  },
+  "ig_help_copy_title": {
+    "message": "Copy to clipboard (no file) — $1"
+  },
+  "ig_help_copy_body": {
+    "message": "Copies $1 straight to your clipboard so you can paste into Docs, Notion, or AI tools. Includes rank, metrics, direct Instagram link, and full caption — separated by a dashed line (----)."
+  },
+  "ig_help_default_title": {
+    "message": "Ready to export $1"
+  },
+  "ig_help_default_body": {
+    "message": "Hover over any option above to see what kind of file it is, which columns or links are included, and how posts are separated."
+  },
+  "ig_export_badge_all": {
+    "message": "All $1 matching"
+  },
+  "ig_export_badge_top": {
+    "message": "Top $1 of $2"
+  },
+  "ig_txt_likes": {
+    "message": "Likes: $1"
+  },
+  "ig_txt_likes_hidden": {
+    "message": "Likes: hidden"
+  },
+  "ig_txt_comments": {
+    "message": "Comments: $1"
+  },
+  "ig_txt_views": {
+    "message": "Views: $1"
+  },
+  "ig_txt_no_caption": {
+    "message": "(no caption)"
+  },
+  "ig_copied_n": {
+    "message": "✓ Copied $1"
+  },
+  "ig_copy_failed": {
+    "message": "Copy failed"
+  },
+  "ig_btn_scanning": {
+    "message": "Scanning…"
+  },
+  "ig_btn_rescan": {
+    "message": "Rescan"
+  },
+  "ig_btn_start": {
+    "message": "Start Scan"
+  },
+  "ig_btn_stop": {
+    "message": "Stop"
+  },
+  "ig_copyall_title": {
+    "message": "Copy all $1 currently shown posts (rank, stats, direct Instagram link & full caption, separated by dashed lines). Use Export to copy only a custom Top N."
+  },
+  "ig_copyall_title_none": {
+    "message": "Copy captions of currently shown posts"
+  },
+  "ig_count_posts": {
+    "message": "$1 posts"
+  },
+  "ig_count_showing": {
+    "message": "Showing $1 of $2"
+  },
+  "ig_kofi_title": {
+    "message": "☕ 100% free & private — built by an indie maker"
+  },
+  "ig_kofi_text": {
+    "message": "Saved you time, or want a feature / custom tweak? Say hi or support development on Ko-fi."
+  },
+  "ig_kofi_link": {
+    "message": "☕ Support or Request on Ko-fi ↗"
+  },
+  "ig_kofi_dismiss": {
+    "message": "Dismiss support card"
+  },
+  "ig_footer_privacy": {
+    "message": "100% local in your browser · Zero data collected"
+  },
+  "ig_footer_support": {
+    "message": "☕ Support or request features on Ko-fi ↗"
+  },
+  "ig_start_title": {
+    "message": "Analyze @$1's top posts"
+  },
+  "ig_start_desc": {
+    "message": "Pick how many recent posts to scan, then sort by likes, comments, or views, search captions, copy text, or export to CSV / JSON."
+  },
+  "ig_n_posts": {
+    "message": "$1 posts"
+  },
+  "ig_opt_custom": {
+    "message": "Custom…"
+  },
+  "ig_opt_all": {
+    "message": "All posts"
+  },
+  "ig_start_custom_label": {
+    "message": "Posts to scan:"
+  },
+  "ig_start_custom_ph": {
+    "message": "e.g. 350"
+  },
+  "ig_start_cta": {
+    "message": "🔥 Start Scan"
+  },
+  "ig_start_note": {
+    "message": "100% local & free. \"All posts\" pauses ~1.5s per 12 posts to avoid Instagram rate limits — you can click Stop anytime."
+  },
+  "ig_none_title": {
+    "message": "No matching posts"
+  },
+  "ig_none_desc": {
+    "message": "Try a different keyword or switch the media type filter back to \"All\"."
+  },
+  "ig_clear_filters": {
+    "message": "Clear filters"
+  },
+  "ig_card_open_post": {
+    "message": "Open post on Instagram"
+  },
+  "ig_card_alt": {
+    "message": "Post #$1"
+  },
+  "ig_likes_hidden": {
+    "message": "Hidden"
+  },
+  "ig_eng_title": {
+    "message": "Engagement score = Likes + (Comments × 3). Excludes views so photos & videos rank fairly."
+  },
+  "ig_card_no_caption": {
+    "message": "No caption"
+  },
+  "ig_card_copy": {
+    "message": "📋 Copy caption"
+  },
+  "ig_card_copied": {
+    "message": "✓ Copied!"
+  },
+  "ig_card_open": {
+    "message": "Open ↗"
+  },
+  "ig_show_more": {
+    "message": "Show $1 more ($2 of $3 shown)"
+  },
+  "ig_status_starting": {
+    "message": "Starting scan for @$1 ($2)…"
+  },
+  "ig_loading_title": {
+    "message": "Scanning @$1…"
+  },
+  "ig_loading_desc": {
+    "message": "Fetching posts directly from Instagram in your browser."
+  },
+  "ig_status_scanning_all": {
+    "message": "Scanning all posts… $1 loaded (click Stop anytime)"
+  },
+  "ig_status_scanning": {
+    "message": "Scanning… $1 / $2 posts loaded"
+  },
+  "ig_status_none": {
+    "message": "No posts found. The profile may have no posts or be private."
+  },
+  "ig_status_hidden_note": {
+    "message": " · Some posts have likes hidden by the owner"
+  },
+  "ig_status_stopped_note": {
+    "message": " (stopped early)"
+  },
+  "ig_status_done": {
+    "message": "Done: $1 posts analyzed$2$3"
+  },
+  "ig_status_kept": {
+    "message": " — showing $1 loaded posts."
+  },
+  "ig_status_stopping": {
+    "message": "Stopping… keeping $1 loaded posts."
+  },
+  "ig_status_ready_n": {
+    "message": "Ready: $1 posts loaded for @$2."
+  },
+  "ig_status_ready": {
+    "message": "Ready to scan. Nothing is sent to external servers."
+  },
+  "ig_panel_aria": {
+    "message": "Top Posts for @$1"
+  },
+  "ig_limit_title": {
+    "message": "Maximum number of posts to scan"
+  },
+  "ig_custom_ph": {
+    "message": "Posts"
+  },
+  "ig_custom_title": {
+    "message": "Enter any custom number of posts to scan"
+  },
+  "ig_close_title": {
+    "message": "Close (Esc)"
+  },
+  "ig_close_aria": {
+    "message": "Close panel"
+  },
+  "ig_sort_title": {
+    "message": "Sort posts (Best Engagement = Likes + Comments × 3, excluding views so photos & videos rank fairly)"
+  },
+  "ig_sort_likes": {
+    "message": "Sort: Most Likes"
+  },
+  "ig_sort_engagement": {
+    "message": "Sort: Best Engagement (Likes + Comments×3)"
+  },
+  "ig_sort_comments": {
+    "message": "Sort: Most Comments"
+  },
+  "ig_sort_views": {
+    "message": "Sort: Most Views"
+  },
+  "ig_sort_date_desc": {
+    "message": "Sort: Newest First"
+  },
+  "ig_sort_date_asc": {
+    "message": "Sort: Oldest First"
+  },
+  "ig_types_aria": {
+    "message": "Filter by media type (combinable)"
+  },
+  "ig_types_title": {
+    "message": "Click one or more types to combine filters (e.g. Photos + Carousels)"
+  },
+  "ig_search_ph": {
+    "message": "Search captions or #hashtags…"
+  },
+  "ig_search_clear": {
+    "message": "Clear search"
+  },
+  "ig_copy_captions": {
+    "message": "📋 Copy Captions"
+  },
+  "ig_export_btn": {
+    "message": "⬇ Export ▾"
+  },
+  "ig_export_title": {
+    "message": "Choose how many top posts to download or copy (CSV, JSON, or captions)"
+  },
+  "ig_export_include": {
+    "message": "Include in export"
+  },
+  "ig_scope_top_btn": {
+    "message": "Top $1"
+  },
+  "ig_export_custom_label": {
+    "message": "Or custom Top:"
+  },
+  "ig_export_custom_ph": {
+    "message": "e.g. 15"
+  },
+  "ig_export_custom_title": {
+    "message": "Type any number (e.g. 3, 15, 75) to export that many top posts"
+  },
+  "ig_export_custom_unit": {
+    "message": "posts"
+  },
+  "ig_menu_csv": {
+    "message": "📊 Download CSV"
+  },
+  "ig_menu_csv_hint": {
+    "message": "Excel / Sheets"
+  },
+  "ig_menu_json": {
+    "message": "🧾 Download JSON"
+  },
+  "ig_menu_json_hint": {
+    "message": "Structured data"
+  },
+  "ig_menu_txt": {
+    "message": "📝 Download Captions"
+  },
+  "ig_menu_txt_hint": {
+    "message": ".txt file"
+  },
+  "ig_menu_copy": {
+    "message": "📋 Copy Selected Captions"
+  },
+  "ig_menu_copy_hint": {
+    "message": "Clipboard"
+  },
+  "ig_toolbar_no_profile": {
+    "message": "Open any Instagram profile page (instagram.com/username) first."
+  }
+}

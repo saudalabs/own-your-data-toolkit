@@ -1,15 +1,25 @@
+// Service worker of the toolkit. importScripts pulls in the module list and the capture engine
+// (capture-bg.js, a copy of the standalone background.js), so everything lives in one worker.
 importScripts('modules-config.js', 'capture-bg.js');
 
 (() => {
   'use strict';
 
   const api = typeof chrome !== 'undefined' ? chrome : browser;
+
+  // Looks up a translated string; falls back to the key so a gap shows up instead of a blank.
+  function t(key, ...values) {
+    return api.i18n.getMessage(key, values.map(String)) || key;
+  }
   const MODULES = globalThis.SAUDALABS_TOOLKIT_MODULES || [];
   const urlMatches = globalThis.SAUDALABS_URL_MATCHES || (() => false);
 
+  // Which modules are switched on lives in storage; PENDING_KEY remembers a module whose permission prompt is still open
+  // (the popup may close before the answer arrives).
   const STORAGE_KEY = 'saudalabs_enabled_modules';
   const PENDING_KEY = 'saudalabs_pending_enable';
 
+  // Reads the on/off map, tolerating an empty or corrupted value.
   async function getEnabledMap() {
     const data = await api.storage.local.get(STORAGE_KEY);
     const raw = data && data[STORAGE_KEY];
@@ -20,6 +30,7 @@ importScripts('modules-config.js', 'capture-bg.js');
     await api.storage.local.set({ [STORAGE_KEY]: map });
   }
 
+  // True when the user has granted every host this module needs.
   async function hasOrigins(origins) {
     try {
       return await api.permissions.contains({ origins });
@@ -28,8 +39,11 @@ importScripts('modules-config.js', 'capture-bg.js');
     }
   }
 
+  // Syncs run one after another, so two quick toggles cannot trample each other's registrations.
   let syncChain = Promise.resolve();
 
+  // Makes the registered content scripts match the on/off map. A module whose permission was
+  // revoked in the meantime is switched off here, so the popup never lies about it.
   async function syncAllModulesInternal() {
     const enabledMap = await getEnabledMap();
     let mapChanged = false;
@@ -84,11 +98,13 @@ importScripts('modules-config.js', 'capture-bg.js');
     return enabledMap;
   }
 
+  // Queues a sync behind the previous one (even a failed one).
   function syncAllModules() {
     syncChain = syncChain.then(syncAllModulesInternal, syncAllModulesInternal);
     return syncChain;
   }
 
+  // Runs the module in a tab that is already open, since registered scripts only apply to pages loaded afterwards.
   async function injectIntoTabIfMatching(mod, tabId) {
     if (!tabId) return false;
     try {
@@ -104,14 +120,15 @@ importScripts('modules-config.js', 'capture-bg.js');
     }
   }
 
+  // Turns a module on: needs its host permission first (the capture module needs none, it only uses the active tab).
   async function enableModule(moduleKey, tabId) {
     const mod = MODULES.find((m) => m.key === moduleKey);
-    if (!mod) return { ok: false, error: 'Unknown module' };
+    if (!mod) return { ok: false, error: t('kit_errUnknownModule') };
 
     if (!mod.alwaysActiveTab) {
       const permitted = await hasOrigins(mod.origins);
       if (!permitted) {
-        return { ok: false, error: 'Host permission not granted' };
+        return { ok: false, error: t('kit_errNoPermission') };
       }
     }
 
@@ -124,17 +141,34 @@ importScripts('modules-config.js', 'capture-bg.js');
     return { ok: true, state, injected };
   }
 
+  // Turns a module off and hands back its site access. Pages that are already open keep running the old script
+  // until they reload (modules have no teardown yet), which is why the popup asks you to reload them.
   async function disableModule(moduleKey) {
     const mod = MODULES.find((m) => m.key === moduleKey);
-    if (!mod) return { ok: false, error: 'Unknown module' };
+    if (!mod) return { ok: false, error: t('kit_errUnknownModule') };
 
     const enabledMap = await getEnabledMap();
     enabledMap[mod.key] = false;
     await saveEnabledMap(enabledMap);
     const state = await syncAllModules();
+
+    // Give back the host access nobody else needs (x.com is shared by two modules).
+    const stillNeeded = new Set();
+    for (const other of MODULES) {
+      if (other.key !== mod.key && enabledMap[other.key]) {
+        for (const origin of other.origins) stillNeeded.add(origin);
+      }
+    }
+    const origins = mod.origins.filter((origin) => !stillNeeded.has(origin));
+    if (origins.length > 0 && api.permissions && api.permissions.remove) {
+      try {
+        await api.permissions.remove({ origins });
+      } catch (_) {}
+    }
     return { ok: true, state };
   }
 
+  // Keep content scripts in step after install, browser start and any permission change.
   api.runtime.onInstalled.addListener(() => {
     syncAllModules();
   });
@@ -144,6 +178,7 @@ importScripts('modules-config.js', 'capture-bg.js');
   });
 
   if (api.permissions && api.permissions.onAdded) {
+    // The popup may close while the permission dialog is open, so the background finishes the enabling when the grant arrives.
     api.permissions.onAdded.addListener(async () => {
       try {
         const data = await api.storage.local.get(PENDING_KEY);
@@ -166,6 +201,7 @@ importScripts('modules-config.js', 'capture-bg.js');
     });
   }
 
+  // Message desk for the popup: state, enable, disable and 'make sure the module is in this tab'.
   api.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
     if (!msg || typeof msg.type !== 'string') return undefined;
 
@@ -193,7 +229,7 @@ importScripts('modules-config.js', 'capture-bg.js');
     if (msg.type === 'SAUDALABS_TOOLKIT_ENSURE_INJECTED') {
       const mod = MODULES.find((m) => m.key === msg.moduleKey);
       if (!mod) {
-        sendResponse({ ok: false, error: 'Unknown module' });
+        sendResponse({ ok: false, error: t('kit_errUnknownModule') });
         return false;
       }
       injectIntoTabIfMatching(mod, msg.tabId)
@@ -204,4 +240,6 @@ importScripts('modules-config.js', 'capture-bg.js');
 
     return undefined;
   });
+
+  // You reached the end of the service worker. It is allowed to go back to sleep now, and so are you.
 })();

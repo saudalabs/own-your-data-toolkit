@@ -1,7 +1,21 @@
+// Toolkit popup: one card per module with an on/off switch, plus quick actions for the current tab.
+// Turning a module on asks for its site permission first; nothing is requested until you flip a switch.
 (() => {
   'use strict';
 
   const api = typeof chrome !== 'undefined' ? chrome : browser;
+
+  // Looks up a translated string; falls back to the key so a gap shows up instead of a blank.
+  function t(key, ...values) {
+    return api.i18n.getMessage(key, values.map(String)) || key;
+  }
+
+  // Fills the static markup (data-i18n) and the version line.
+  function applyStaticTexts() {
+    document.documentElement.lang = api.i18n.getUILanguage();
+    for (const el of document.querySelectorAll('[data-i18n]')) el.textContent = t(el.dataset.i18n);
+    document.getElementById('subtitle').textContent = t('kit_subtitle', api.runtime.getManifest().version);
+  }
   const MODULES = globalThis.SAUDALABS_TOOLKIT_MODULES || [];
   const urlMatches = globalThis.SAUDALABS_URL_MATCHES || (() => false);
   const PENDING_KEY = 'saudalabs_pending_enable';
@@ -13,6 +27,7 @@
   let currentTab = null;
   let enabledState = {};
 
+  // One notice line at the top; empty text hides it.
   function showNotice(msg) {
     if (!noticeBoxEl) return;
     if (!msg) {
@@ -24,11 +39,13 @@
     noticeBoxEl.classList.add('visible');
   }
 
+  // '2 / 5 active' pill.
   function updateCounter() {
     const activeCount = MODULES.filter((m) => Boolean(enabledState[m.key])).length;
-    activeCounterEl.textContent = `${activeCount} / ${MODULES.length} active`;
+    activeCounterEl.textContent = t('kit_counter', activeCount, MODULES.length);
   }
 
+  // Reads the current tab and the enabled map from the background, then draws the cards.
   async function refreshState() {
     try {
       const tabs = await api.tabs.query({ active: true, currentWindow: true });
@@ -47,6 +64,8 @@
     render();
   }
 
+  // Switch handler. The pending key is stored BEFORE the permission prompt because the popup closes the moment
+  // the browser shows it, and the background must still know what to enable afterwards.
   async function handleToggle(mod, checkboxEl) {
     showNotice('');
     checkboxEl.disabled = true;
@@ -62,7 +81,7 @@
             api.storage.local.remove(PENDING_KEY);
             checkboxEl.checked = false;
             enabledState[mod.key] = false;
-            showNotice(`Permission declined for ${mod.name}. Nothing was enabled.`);
+            showNotice(t('kit_noticePermDeclined', mod.name));
             render();
             return;
           }
@@ -89,16 +108,19 @@
         } else {
           enabledState[mod.key] = false;
         }
+        // A script that is already running in an open tab survives until that tab reloads.
+        if (!mod.alwaysActiveTab) showNotice(t('kit_noticeReloadToFinish', mod.name));
       }
     } catch (err) {
       checkboxEl.checked = Boolean(enabledState[mod.key]);
-      showNotice(`Could not update ${mod.name}: ${err && err.message ? err.message : err}`);
+      showNotice(t('kit_noticeUpdateFailed', mod.name, err && err.message ? err.message : err));
     } finally {
       checkboxEl.disabled = false;
       render();
     }
   }
 
+  // 'Open on this tab': enables the module if needed, makes sure its script is in the tab, then asks it to open its panel.
   async function handleOpenCurrentTab(mod) {
     showNotice('');
     if (!currentTab || !currentTab.id) return;
@@ -109,7 +131,7 @@
         const granted = await api.permissions.request({ origins: mod.origins });
         if (!granted) {
           api.storage.local.remove(PENDING_KEY);
-          showNotice(`Permission required to run ${mod.name} on this site.`);
+          showNotice(t('kit_noticePermRequired', mod.name));
           return;
         }
         const enableResp = await api.runtime.sendMessage({
@@ -137,23 +159,24 @@
       } else if (resp && resp.reason) {
         showNotice(resp.reason);
       } else {
-        showNotice(`Reload the tab once if ${mod.name} did not open yet.`);
+        showNotice(t('kit_noticeReloadOnce', mod.name));
       }
     } catch (_) {
-      showNotice(`Reload this tab once to activate ${mod.name}.`);
+      showNotice(t('kit_noticeReloadActivate', mod.name));
     }
   }
 
+  // Capture buttons of the Full Page Capture card; they talk to the capture engine in the background.
   async function handleQuickCapture(mode, btns) {
     showNotice('');
     if (!currentTab || !currentTab.id) {
-      showNotice('No active browser tab found.');
+      showNotice(t('fpc_errNoActiveTab'));
       return;
     }
     for (const b of btns) b.disabled = true;
-    if (mode === 'full') showNotice('Scrolling & stitching page… keep this tab open.');
-    else if (mode === 'visible') showNotice('Capturing visible area…');
-    else showNotice('Drag on the page to select capture region…');
+    if (mode === 'full') showNotice(t('kit_noticeScrolling'));
+    else if (mode === 'visible') showNotice(t('kit_noticeVisible'));
+    else showNotice(t('kit_noticeRegion'));
 
     try {
       const resp = await api.runtime.sendMessage({
@@ -162,7 +185,7 @@
         tabId: currentTab.id,
       });
       if (!resp || !resp.ok) {
-        throw new Error((resp && resp.error) || 'Capture failed.');
+        throw new Error((resp && resp.error) || t('fpc_errCaptureFailed'));
       }
       window.close();
     } catch (err) {
@@ -171,6 +194,7 @@
     }
   }
 
+  // Redraws the whole list. Cards are built with textContent only, so module names can never inject markup.
   function render() {
     updateCounter();
     modulesListEl.textContent = '';
@@ -204,7 +228,7 @@
 
       const subEl = document.createElement('div');
       subEl.className = 'mod-sub';
-      subEl.textContent = mod.subtitle;
+      subEl.textContent = t(mod.subtitleKey);
 
       meta.append(nameEl, subEl);
       info.append(badge, meta);
@@ -214,11 +238,11 @@
 
       const pill = document.createElement('span');
       pill.className = isActive ? 'pill active' : 'pill';
-      pill.textContent = isActive ? 'Active' : 'Off';
+      pill.textContent = t(isActive ? 'kit_pillActive' : 'kit_pillOff');
 
       const switchLabel = document.createElement('label');
       switchLabel.className = 'switch';
-      switchLabel.title = isActive ? `Disable ${mod.name}` : `Enable ${mod.name}`;
+      switchLabel.title = t(isActive ? 'kit_switchDisable' : 'kit_switchEnable', mod.name);
 
       const checkbox = document.createElement('input');
       checkbox.type = 'checkbox';
@@ -241,17 +265,17 @@
         const btnFull = document.createElement('button');
         btnFull.type = 'button';
         btnFull.className = 'cap-btn';
-        btnFull.textContent = 'Capture Full Page';
+        btnFull.textContent = t('kit_capFull');
 
         const btnVisible = document.createElement('button');
         btnVisible.type = 'button';
         btnVisible.className = 'cap-btn';
-        btnVisible.textContent = 'Visible Area';
+        btnVisible.textContent = t('kit_capVisible');
 
         const btnRegion = document.createElement('button');
         btnRegion.type = 'button';
         btnRegion.className = 'cap-btn';
-        btnRegion.textContent = 'Select Region';
+        btnRegion.textContent = t('kit_capRegion');
 
         const allCapBtns = [btnFull, btnVisible, btnRegion];
         btnFull.addEventListener('click', () => handleQuickCapture('full', allCapBtns));
@@ -267,7 +291,7 @@
         const openBtn = document.createElement('button');
         openBtn.type = 'button';
         openBtn.className = 'open-btn';
-        openBtn.textContent = isActive ? 'Open on current tab' : 'Enable & Open on current tab';
+        openBtn.textContent = t(isActive ? 'kit_openCurrent' : 'kit_enableOpen');
         openBtn.addEventListener('click', () => handleOpenCurrentTab(mod));
 
         actions.appendChild(openBtn);
@@ -278,5 +302,8 @@
     }
   }
 
+  applyStaticTexts();
   refreshState();
+
+  // All cards drawn, all switches wired, and you read every line: that deserves a toggle labelled 'Active'.
 })();

@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<title>Capture Editor – Full Page Capture by SaudaLabs</title>
+<title data-i18n="fpc_edTitle">Capture Editor – Full Page Capture by SaudaLabs</title>
 <style>
   :root {
     --bg: #0b0f19;
@@ -216,44 +216,48 @@
 </style>
 </head>
 <body>
+  <!-- Layout, top to bottom: toolbar, notice banner, hint bar, canvas stage, support bar. Texts are filled in by editor.js. -->
   <div class="app">
     <div class="toolbar">
       <div class="brand">
         <img src="icons/icon-48.png" alt="">
         <span class="brand-title">Full Page Capture</span>
-        <span class="dims-pill" id="dimsBadge">Loading…</span>
+        <span class="dims-pill" id="dimsBadge" data-i18n="fpc_edLoading">Loading…</span>
       </div>
 
+      <!-- Annotation tools, undo and zoom -->
       <div class="group">
-        <button type="button" class="tool-btn active" id="toolBlur" title="Drag to pixelate sensitive info">Blur / Pixelate</button>
-        <button type="button" class="tool-btn" id="toolHighlight" title="Drag yellow highlight box">Highlight</button>
-        <button type="button" class="tool-btn" id="toolCallout" title="Drag red callout border">Red Box</button>
-        <button type="button" class="tool-btn" id="toolPan" title="Inspect without drawing">View</button>
-        <button type="button" class="tool-btn" id="btnUndo" disabled title="Undo last edit (Ctrl+Z)">Undo</button>
+        <button type="button" class="tool-btn active" id="toolBlur" data-i18n-title="fpc_toolBlurTip" data-i18n="fpc_toolBlur" title="Drag to pixelate sensitive info">Blur / Pixelate</button>
+        <button type="button" class="tool-btn" id="toolHighlight" data-i18n-title="fpc_toolHighlightTip" data-i18n="fpc_toolHighlight" title="Drag yellow highlight box">Highlight</button>
+        <button type="button" class="tool-btn" id="toolCallout" data-i18n-title="fpc_toolCalloutTip" data-i18n="fpc_toolCallout" title="Drag red callout border">Red Box</button>
+        <button type="button" class="tool-btn" id="toolPan" data-i18n-title="fpc_toolPanTip" data-i18n="fpc_toolPan" title="Inspect without drawing">View</button>
+        <button type="button" class="tool-btn" id="btnUndo" disabled data-i18n-title="fpc_undoTip" data-i18n="fpc_undo" title="Undo last edit (Ctrl+Z)">Undo</button>
         <span class="divider"></span>
-        <button type="button" class="tool-btn active" id="btnZoom" title="Toggle Fit Width / 100%">Fit Width</button>
+        <button type="button" class="tool-btn active" id="btnZoom" data-i18n-title="fpc_zoomTip" data-i18n="fpc_zoomFit" title="Toggle Fit Width / 100%">Fit Width</button>
       </div>
 
+      <!-- Export buttons -->
       <div class="group">
-        <button type="button" class="exp-btn exp-primary" id="btnPng">Download PNG</button>
-        <button type="button" class="exp-btn" id="btnJpg">Download JPG</button>
-        <select class="select-pdf" id="pdfMode" title="PDF page layout">
-          <option value="a4">PDF: A4 Pages</option>
-          <option value="single">PDF: Single Page</option>
+        <button type="button" class="exp-btn exp-primary" id="btnPng" data-i18n="fpc_dlPng">Download PNG</button>
+        <button type="button" class="exp-btn" id="btnJpg" data-i18n="fpc_dlJpg">Download JPG</button>
+        <select class="select-pdf" id="pdfMode" data-i18n-title="fpc_pdfModeTip" title="PDF page layout">
+          <option value="a4" data-i18n="fpc_pdfA4">PDF: A4 Pages</option>
+          <option value="single" data-i18n="fpc_pdfSingle">PDF: Single Page</option>
         </select>
-        <button type="button" class="exp-btn exp-primary" id="btnPdf">Download PDF</button>
-        <button type="button" class="exp-btn" id="btnCopy">Copy Image</button>
-        <button type="button" class="exp-btn" id="btnPrint">Print</button>
+        <button type="button" class="exp-btn exp-primary" id="btnPdf" data-i18n="fpc_dlPdf">Download PDF</button>
+        <button type="button" class="exp-btn" id="btnCopy" data-i18n="fpc_copy">Copy Image</button>
+        <button type="button" class="exp-btn" id="btnPrint" data-i18n="fpc_print">Print</button>
       </div>
     </div>
 
     <div class="banner" id="noticeBanner"></div>
 
     <div class="hint-bar">
-      <span id="toolHint">Drag any rectangle on the image to pixelate sensitive info (passwords, emails, prices). 100% local &amp; free.</span>
+      <span id="toolHint" data-i18n="fpc_hintBlur">Drag any rectangle on the image to pixelate sensitive info (passwords, emails, prices). 100% local &amp; free.</span>
       <span class="toast" id="toastMsg"></span>
     </div>
 
+    <!-- The capture itself; the dashed preview box follows the mouse while dragging -->
     <div class="stage">
       <div class="canvas-wrap" id="canvasWrap">
         <canvas id="editorCanvas" class="fit-width"></canvas>
@@ -262,11 +266,12 @@
     </div>
 
     <div class="kofi-bar">
-      <span>100% free &amp; open source by SaudaLabs — if this saved you time, buy a coffee or request a feature on Ko-fi ☕</span>
-      <a class="kofi-link" href="https://ko-fi.com/saudalabs" target="_blank" rel="noopener noreferrer">Support on Ko-fi ↗</a>
+      <span data-i18n="fpc_kofiText">100% free &amp; open source by SaudaLabs — if this saved you time, buy a coffee or request a feature on Ko-fi ☕</span>
+      <a class="kofi-link" href="https://ko-fi.com/saudalabs" target="_blank" rel="noopener noreferrer" data-i18n="fpc_kofiLink">Support on Ko-fi ↗</a>
     </div>
   </div>
 
+  <!-- pdf-export.js first: editor.js expects its PDF builder to exist -->
   <script src="pdf-export.js"></script>
   <script src="editor.js"></script>
 </body>

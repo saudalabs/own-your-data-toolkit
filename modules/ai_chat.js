@@ -1,11 +1,16 @@
+// AI Chat Exporter: the content script that lives inside ChatGPT, Claude, Gemini, Grok and Perplexity.
+// It reads the open conversation (from the site's own session API when possible, from the DOM when not),
+// shows a small export dialog, and saves files locally. Nothing ever leaves your browser.
 (() => {
   'use strict';
 
+  // The script can be injected twice (SPA navigation, reloads). Two of us on one page would be rude.
   if (window.__AI_CHAT_EXPORTER_LOADED__) return;
   window.__AI_CHAT_EXPORTER_LOADED__ = true;
 
   const KOFI_URL = 'https://ko-fi.com/saudalabs';
 
+  // Preference names kept in the page's localStorage (so they survive a reload, not a reinstall).
   const STORAGE_KEYS = {
     btnHidden: 'ai_ce_btn_hidden',
     kofiDismissed: 'ai_ce_kofi_dismissed',
@@ -13,13 +18,36 @@
     includeThinking: 'ai_ce_include_thinking',
   };
 
-  // In Firefox content scripts, content.fetch runs with the page's origin and cookies
+  // Firefox quirk: a content script's plain fetch carries the extension's origin; content.fetch borrows the page's.
   const pageFetch = (typeof content !== 'undefined' && content.fetch)
     ? content.fetch.bind(content)
     : (url, opts = {}) => fetch(url, { credentials: 'include', ...opts });
 
+  // Translation helper: looks the text up in _locales, falling back to the key itself.
+  // Everything the user can read goes through t(), so the same code speaks English and Brazilian Portuguese.
+  const i18nApi = typeof browser !== 'undefined' ? browser : (typeof chrome !== 'undefined' ? chrome : null);
+
+  function t(key, ...values) {
+    try {
+      const msg = i18nApi && i18nApi.i18n.getMessage(key, values.map(String));
+      if (msg) return msg;
+    } catch (_) {}
+    return key;
+  }
+
+  // Browser UI language, used for dates and number grouping.
+  function uiLocale() {
+    try {
+      return i18nApi.i18n.getUILanguage() || 'en-US';
+    } catch (_) {
+      return 'en-US';
+    }
+  }
+
+  // Politeness between requests: we ask the server nicely, not 500 times a second.
   const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
+  // localStorage can throw (private mode, blocked storage), so every access is wrapped. Prefs are stored as '1' / '0'.
   function readPref(key, fallback = false) {
     try {
       const v = localStorage.getItem(key);
@@ -36,6 +64,7 @@
     } catch (_) {}
   }
 
+  // Lowercase and strip accents so searching 'acai' finds 'açaí'.
   function normalizeSearch(str) {
     return (str || '')
       .toLowerCase()
@@ -43,6 +72,7 @@
       .replace(/[\u0300-\u036f]/g, '');
   }
 
+  // Removes characters Windows refuses in file names and caps the length. Nobody needs a 300-character title.
   function safeFilename(str) {
     const cleaned = String(str || 'ai-conversation')
       .replace(/[<>:"/\\|?*\x00-\x1f]/g, ' ')
@@ -52,6 +82,7 @@
     return cleaned || 'ai-conversation';
   }
 
+  // Minimal escaping for the printable HTML export.
   function escapeHtml(str) {
     return String(str || '')
       .replace(/&/g, '&amp;')
@@ -60,15 +91,17 @@
       .replace(/"/g, '&quot;');
   }
 
+  // Accepts seconds, milliseconds or ISO strings (the APIs cannot agree) and returns a short local date.
   function formatShortDate(val) {
     if (!val) return '';
     const d = typeof val === 'number'
       ? new Date(val > 1e12 ? val : val * 1000)
       : new Date(val);
     if (Number.isNaN(d.getTime())) return '';
-    return d.toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
+    return d.toLocaleDateString(uiLocale(), { month: 'short', day: 'numeric', year: 'numeric' });
   }
 
+  // Modern clipboard API first; the old hidden-textarea trick as a fallback for stricter pages.
   async function copyToClipboard(text) {
     try {
       if (navigator.clipboard && navigator.clipboard.writeText) {
@@ -93,6 +126,7 @@
     }
   }
 
+  // Saves text as a file via a temporary link. The URL is released a moment later, once the download has started.
   function downloadBlob(filename, contentStr, mimeType) {
     const blob = new Blob([contentStr], { type: mimeType });
     const url = URL.createObjectURL(blob);
@@ -105,6 +139,7 @@
     setTimeout(() => URL.revokeObjectURL(url), 1500);
   }
 
+  // Tiny DOM builder. textContent only, never innerHTML, so chat text can't inject markup.
   function el(tag, className, text) {
     const node = document.createElement(tag);
     if (className) node.className = className;
@@ -113,6 +148,7 @@
   }
 
   // ---------- Platform Detection ----------
+  // Works out which site we are on. Colors are the badge colors; supportsBatchApi says whether we can list chats via API.
   function detectPlatform() {
     const host = location.hostname.toLowerCase();
     if (host.includes('chatgpt.com') || host.includes('chat.openai.com')) {
@@ -134,9 +170,11 @@
   }
 
   // ---------- Same-Origin Local Session APIs (ChatGPT & Claude) ----------
+  // The same-origin session APIs: we ask the site for the data it already shows you, using your own login.
   let chatgptAccessToken = null;
   let claudeOrgId = null;
 
+  // ChatGPT wants a bearer token; the session endpoint hands one out (cached until a 401 says otherwise).
   async function getChatGptToken() {
     if (chatgptAccessToken) return chatgptAccessToken;
     try {
@@ -157,6 +195,7 @@
     return m ? m[1] : null;
   }
 
+  // ChatGPT stores a conversation as a tree of nodes. We follow the active branch from the last node back to the root, then flip it.
   function parseChatGptMapping(data, withThinking = false) {
     const mapping = data && data.mapping;
     if (!mapping || typeof mapping !== 'object') return [];
@@ -224,6 +263,7 @@
     return messages;
   }
 
+  // Fetches one ChatGPT conversation. Throws on HTTP errors so callers can retry or report them.
   async function fetchChatGptConversation(convId, withThinking = false) {
     const token = await getChatGptToken();
     const headers = token ? { Authorization: `Bearer ${token}` } : {};
@@ -231,7 +271,7 @@
       credentials: 'include',
       headers,
     });
-    if (!res.ok) return null;
+    if (!res.ok) throw httpError(res.status);
     const data = await res.json();
     const messages = parseChatGptMapping(data, withThinking);
     return {
@@ -242,6 +282,7 @@
     };
   }
 
+  // Collects chats from three places: the plain history, the Projects sidebar, and links visible on screen as a safety net.
   async function listChatGptConversations(offset = 0, limit = 50) {
     const token = await getChatGptToken();
     const headers = token ? { Authorization: `Bearer ${token}` } : {};
@@ -262,7 +303,7 @@
           seen.add(it.id);
           items.push({
             id: it.id,
-            title: it.title || 'Untitled Chat',
+            title: it.title || t('ai_untitled_chat'),
             updated: formatShortDate(it.update_time || it.create_time),
             project: it.gizmo_id ? `Project (${String(it.gizmo_id).slice(-6)})` : 'General',
             url: `${location.origin}/c/${it.id}`,
@@ -297,7 +338,7 @@
               seen.add(c.id);
               items.push({
                 id: c.id,
-                title: c.title || 'Untitled Project Chat',
+                title: c.title || t('ai_untitled_project_chat'),
                 updated: formatShortDate(c.update_time || c.create_time),
                 project: gName,
                 url: `${location.origin}/c/${c.id}`,
@@ -313,13 +354,13 @@
         const m = href.match(/\/c\/([a-zA-Z0-9-]{8,})/);
         if (!m || seen.has(m[1])) return;
         seen.add(m[1]);
-        const title = (a.textContent || '').trim() || 'Project Chat';
+        const title = (a.textContent || '').trim() || t('ai_untitled_project_chat');
         const projMatch = href.match(/\/g\/g-p-[a-f0-9]+-([^/]+)\/c\//i);
         const projName = projMatch ? decodeURIComponent(projMatch[1]).replace(/-/g, ' ') : 'Sidebar';
         items.unshift({
           id: m[1],
           title,
-          updated: 'Sidebar',
+          updated: t('ai_sidebar'),
           project: projName,
           url: href.startsWith('http') ? href : `${location.origin}${href}`,
         });
@@ -329,6 +370,7 @@
     return items;
   }
 
+  // Claude scopes every request by organization, so we look up the first one once and remember it.
   async function getClaudeOrgId() {
     if (claudeOrgId) return claudeOrgId;
     try {
@@ -343,21 +385,50 @@
     return null;
   }
 
+  // An Error that carries the HTTP status, so retry logic can tell 'try again later' from 'give up'.
+  function httpError(status) {
+    const err = new Error(`HTTP ${status}`);
+    err.status = status;
+    return err;
+  }
+
+  // Keeps only the active branch of a Claude conversation tree.
+  // The Claude endpoint returns every branch; walk the active one back from the current leaf (edited or retried turns would otherwise show up twice).
+  function selectClaudeBranch(data) {
+    const raw = data && Array.isArray(data.chat_messages) ? data.chat_messages.filter(Boolean) : [];
+    const leaf = data && data.current_leaf_message_uuid;
+    if (!leaf) return raw;
+    const byId = new Map();
+    for (const m of raw) {
+      if (m.uuid) byId.set(m.uuid, m);
+    }
+    const chain = [];
+    const visited = new Set();
+    let cur = byId.get(leaf);
+    while (cur && !visited.has(cur.uuid)) {
+      visited.add(cur.uuid);
+      chain.push(cur);
+      cur = byId.get(cur.parent_message_uuid);
+    }
+    return chain.length ? chain.reverse() : raw;
+  }
+
   function getClaudeCurrentId() {
     const m = location.pathname.match(/\/chat\/([a-zA-Z0-9-]{8,})/);
     return m ? m[1] : null;
   }
 
+  // Fetches one Claude conversation and flattens it into {role, markdown, plain} messages.
   async function fetchClaudeConversation(convId, withThinking = false) {
     const orgId = await getClaudeOrgId();
-    if (!orgId) return null;
+    if (!orgId) throw httpError(0);
     const res = await pageFetch(
       `https://claude.ai/api/organizations/${encodeURIComponent(orgId)}/chat_conversations/${encodeURIComponent(convId)}?tree=True&rendering_mode=messages`,
       { credentials: 'include' }
     );
-    if (!res.ok) return null;
+    if (!res.ok) throw httpError(res.status);
     const data = await res.json();
-    const rawMsgs = (data && data.chat_messages) || [];
+    const rawMsgs = selectClaudeBranch(data);
     const messages = [];
 
     for (const m of rawMsgs) {
@@ -399,6 +470,7 @@
     };
   }
 
+  // Lists Claude chats and tags them with their project name when there is one.
   async function listClaudeConversations() {
     const orgId = await getClaudeOrgId();
     if (!orgId) return [];
@@ -430,7 +502,7 @@
         .filter((c) => c && c.uuid)
         .map((c) => ({
           id: c.uuid,
-          title: c.name || 'Untitled Claude Chat',
+          title: c.name || t('ai_untitled_claude_chat'),
           updated: formatShortDate(c.updated_at || c.created_at),
           project: (c.project && c.project.name) || (c.project_uuid && projectMap.get(c.project_uuid)) || 'General',
           url: `https://claude.ai/chat/${c.uuid}`,
@@ -441,6 +513,7 @@
   }
 
   // ---------- Clean DOM-to-Markdown Converter ----------
+  // Guesses a code block's language from its class name or the little label above it.
   function extractCodeLanguage(preEl) {
     const code = preEl.querySelector('code');
     if (code) {
@@ -457,6 +530,7 @@
     return '';
   }
 
+  // Last-resort converter from page HTML to Markdown, for sites with no API we can use. It handles the common cases and politely ignores the rest.
   function domToMarkdown(root) {
     if (!root) return '';
 
@@ -571,6 +645,7 @@
       .trim();
   }
 
+  // Puts nodes in the order they appear on the page.
   function sortByDocumentOrder(nodes) {
     return nodes.slice().sort((a, b) => {
       if (a === b) return 0;
@@ -579,11 +654,13 @@
     });
   }
 
+  // Drops nodes nested inside other matches, so a message isn't exported twice.
   function filterTopLevel(arr) {
     return arr.filter((n) => !arr.some((other) => other !== n && other.contains(n)));
   }
 
   // ---------- DOM Fallback Extractors ----------
+  // DOM fallbacks. Site markup changes without warning, so each extractor tries several selectors, newest first.
   function extractChatGptDom() {
     const title = (document.title || 'ChatGPT Conversation').replace(/\s*[-|]\s*ChatGPT\s*$/i, '').trim();
     const messages = [];
@@ -635,6 +712,7 @@
     return { title: title || 'ChatGPT Conversation', messages };
   }
 
+  // Claude from the page: user and assistant nodes merged back into reading order.
   function extractClaudeDom() {
     const title = (document.title || 'Claude Conversation').replace(/\s*[-|]\s*Claude\s*$/i, '').trim();
     const userNodes = filterTopLevel(Array.from(document.querySelectorAll('[data-testid="user-message"]')));
@@ -667,6 +745,7 @@
     return { title: title || 'Claude Conversation', messages };
   }
 
+  // Gemini uses custom elements (user-query, model-response); we read those.
   function extractGeminiDom() {
     const titleEl = document.querySelector('.conversation-title, [data-test-id="conversation-title"]');
     const title = (
@@ -697,6 +776,7 @@
     return { title: title || 'Gemini Conversation', messages };
   }
 
+  // Grok has the vaguest markup of the bunch, so roles are guessed from classes and, as a last resort, from alternation.
   function extractGrokDom() {
     const title = (document.title || 'Grok Conversation').replace(/\s*[-|/]\s*(Grok|X)\s*$/i, '').trim();
     const bubbles = filterTopLevel(Array.from(document.querySelectorAll('.message-bubble, [data-testid="message"], [class*="response-content-markdown"]')));
@@ -715,6 +795,7 @@
     return { title: title || 'Grok Conversation', messages };
   }
 
+  // Perplexity threads: questions are headings, answers are prose blocks.
   function extractPerplexityDom() {
     const title = (document.title || 'Perplexity Thread').replace(/\s*[-|]\s*Perplexity\s*$/i, '').trim();
     const qNodes = filterTopLevel(Array.from(document.querySelectorAll('h1, [class*="query"], [data-testid="query-text"]')));
@@ -734,6 +815,7 @@
     return { title: title || 'Perplexity Thread', messages };
   }
 
+  // Reads the open chat: session API first (it sees the whole chat, even parts the page hasn't rendered), DOM second.
   async function extractCurrentConversation() {
     const platform = detectPlatform();
     let res = null;
@@ -783,6 +865,7 @@
   }
 
   // ---------- Formatters (MD / TXT / JSON / Printable HTML + Batch) ----------
+  // Formatters. English labels in the files are deliberate: they are file formats, and existing exports should keep matching.
   function formatMarkdownExport(conv, msgs, withFrontmatter) {
     const lines = [];
     if (withFrontmatter) {
@@ -801,6 +884,7 @@
     return lines.join('\n');
   }
 
+  // Plain text with [USER] / [PLATFORM] headings.
   function formatPlainExport(conv, msgs) {
     const blocks = [
       `${conv.title} (${conv.platform.name})`,
@@ -815,6 +899,7 @@
     return blocks.join('\n');
   }
 
+  // JSON with a stable shape: only these keys, so scripts that read old exports keep working.
   function formatJsonExport(conv, msgs) {
     return JSON.stringify(
       {
@@ -830,6 +915,7 @@
     );
   }
 
+  // A self-contained HTML page. Press Ctrl+P and the browser does the PDF part for you.
   function formatHtmlExport(conv, msgs) {
     const itemsHtml = msgs
       .map((m) => {
@@ -860,6 +946,7 @@
   }
 
   // ---------- Scoped Styles (Compact & Clean) ----------
+  // All CSS lives here and is injected once. Class names are prefixed ai-ce- so we don't fight the host site's styles (we would lose).
   const STYLES = `
     .ai-ce-header-btn {
       appearance: none;
@@ -1171,6 +1258,7 @@
     .ai-ce-footer-mini a { color: #1d8ec2; text-decoration: none; font-weight: 600; }
   `;
 
+  // Adds the stylesheet to the page once.
   function injectStyles() {
     if (document.getElementById('ai-ce-styles')) return;
     const style = document.createElement('style');
@@ -1180,6 +1268,7 @@
   }
 
   // ---------- App State ----------
+  // App state: plain variables, no framework. Render functions read these and redraw.
   let activeTab = 'current'; // 'current' | 'all'
   let convData = null;
   let isLoadingCurrent = false;
@@ -1214,6 +1303,7 @@
   let bodyArea = null;
   let footerArea = null;
 
+  // The thin help strip under the toolbar: a bold title and a one-line explanation.
   function setHelp(title, body) {
     if (!helpStrip) return;
     helpStrip.replaceChildren();
@@ -1225,23 +1315,25 @@
     helpStrip.appendChild(span);
   }
 
+  // What the help strip says when nothing is hovered: counts for the current tab.
   function defaultHelpText() {
     if (activeTab === 'all') {
       const n = selectedChatIds.size;
       setHelp(
-        n ? `${n} chat${n === 1 ? '' : 's'} selected` : `${allChats.length} chats found`,
-        batchStatus || 'Check the chats you want and export them all in one Markdown, TXT, or JSON file.'
+        n ? t(n === 1 ? 'ai_help_selected_one' : 'ai_help_selected_other', n) : t('ai_help_found', allChats.length),
+        batchStatus || t('ai_help_batch_default')
       );
       return;
     }
     const msgs = getFilteredMessages();
     const words = msgs.reduce((acc, m) => acc + m.plain.split(/\s+/).filter(Boolean).length, 0);
     setHelp(
-      `${msgs.length} messages · ${words.toLocaleString('en-US')} words`,
-      'Hover over any export button to see what format and fields it outputs.'
+      t('ai_help_msgs_words', msgs.length, words.toLocaleString(uiLocale())),
+      t('ai_help_hover')
     );
   }
 
+  // Applies the role checkboxes and the search box to the loaded messages.
   function getFilteredMessages() {
     if (!convData) return [];
     const q = normalizeSearch(searchQuery.trim());
@@ -1253,12 +1345,13 @@
     });
   }
 
+  // The floating pill shown when the native placement can't find a spot. It can collapse into a small edge tab.
   function renderLauncher() {
     if (!launcher) return;
     launcher.replaceChildren();
     launcher.classList.toggle('ai-ce-collapsed', btnHidden);
     if (btnHidden) {
-      const tab = el('button', 'ai-ce-tab-btn', 'AI');
+      const tab = el('button', 'ai-ce-tab-btn', t('ai_launcher_tab'));
       tab.type = 'button';
       tab.onclick = () => {
         btnHidden = false;
@@ -1270,7 +1363,7 @@
       return;
     }
     const pill = el('div', 'ai-ce-pill');
-    const openBtn = el('button', 'ai-ce-open-btn', 'Export Chat');
+    const openBtn = el('button', 'ai-ce-open-btn', t('ai_export_chat'));
     openBtn.type = 'button';
     openBtn.onclick = () => openModal('current');
     const hideBtn = el('button', 'ai-ce-hide-btn', '×');
@@ -1285,16 +1378,17 @@
     launcher.appendChild(pill);
   }
 
+  // Ko-fi card until dismissed, a quiet one-line footer afterwards.
   function renderFooter() {
     if (!footerArea) return;
     footerArea.replaceChildren();
     if (!kofiDismissed) {
       const card = el('div', 'ai-ce-kofi-card');
       const textBox = el('div', 'ai-ce-kofi-text');
-      textBox.appendChild(el('span', 'ai-ce-kofi-title', '☕ 100% free, open & private (SaudaLabs)'));
-      textBox.appendChild(document.createTextNode('Saved you time or want a feature? Support indie development on Ko-fi.'));
+      textBox.appendChild(el('span', 'ai-ce-kofi-title', t('ai_kofi_title')));
+      textBox.appendChild(document.createTextNode(t('ai_kofi_text')));
       const actions = el('div', 'ai-ce-kofi-actions');
-      const link = el('a', 'ai-ce-kofi-link', '☕ Support on Ko-fi ↗');
+      const link = el('a', 'ai-ce-kofi-link', t('ai_kofi_support'));
       link.href = KOFI_URL;
       link.target = '_blank';
       link.rel = 'noopener noreferrer';
@@ -1310,8 +1404,8 @@
       footerArea.appendChild(card);
     } else {
       const mini = el('div', 'ai-ce-footer-mini');
-      mini.appendChild(el('span', '', '100% local in your browser · Zero data collected'));
-      const supportLink = el('a', '', '☕ Support or request features on Ko-fi ↗');
+      mini.appendChild(el('span', '', t('ai_footer_local')));
+      const supportLink = el('a', '', t('ai_footer_support'));
       supportLink.href = KOFI_URL;
       supportLink.target = '_blank';
       supportLink.rel = 'noopener noreferrer';
@@ -1320,12 +1414,14 @@
     }
   }
 
+  // Briefly swaps a button's label (Saved, Copied...) and puts it back.
   function flashButton(btn, label) {
     const orig = btn.textContent;
     btn.textContent = label;
     setTimeout(() => { btn.textContent = orig; }, 1300);
   }
 
+  // Builds the toolbar of the 'Current Chat' tab; the message list is drawn by renderCurrentMessages.
   function renderCurrentTab() {
     controlsBar.replaceChildren();
     bodyArea.replaceChildren();
@@ -1333,7 +1429,7 @@
     const search = el('input', 'ai-ce-search');
     search.type = 'search';
     search.value = searchQuery;
-    search.placeholder = 'Search messages...';
+    search.placeholder = t('ai_search_messages');
     search.oninput = () => {
       searchQuery = search.value;
       renderCurrentMessages();
@@ -1349,14 +1445,14 @@
       return lbl;
     };
 
-    const userChk = mkCheck('User', includeUser, (v) => { includeUser = v; renderCurrentMessages(); });
-    const asstChk = mkCheck('AI', includeAssistant, (v) => { includeAssistant = v; renderCurrentMessages(); });
-    const thinkChk = mkCheck('Thinking', includeThinking, (v) => {
+    const userChk = mkCheck(t('ai_chk_user'), includeUser, (v) => { includeUser = v; renderCurrentMessages(); });
+    const asstChk = mkCheck(t('ai_chk_ai'), includeAssistant, (v) => { includeAssistant = v; renderCurrentMessages(); });
+    const thinkChk = mkCheck(t('ai_chk_thinking'), includeThinking, (v) => {
       includeThinking = v;
       writePref(STORAGE_KEYS.includeThinking, v);
       loadCurrentChat();
     });
-    thinkChk.title = 'Include Claude / ChatGPT thinking & reasoning blocks (fetched directly from session API — no need to expand them on page)';
+    thinkChk.title = t('ai_thinking_tip');
     const fmChk = mkCheck('YAML', withFrontmatter, (v) => { withFrontmatter = v; writePref(STORAGE_KEYS.yamlFrontmatter, v); });
 
     const btnGroup = el('div', 'ai-ce-btn-group');
@@ -1370,37 +1466,37 @@
       return b;
     };
 
-    const copyMd = makeBtn('Copy MD', 'ai-ce-btn-primary', 'Copy Markdown', 'Copies formatted Markdown with code blocks straight to clipboard.', async () => {
+    const copyMd = makeBtn(t('ai_copy_md'), 'ai-ce-btn-primary', t('ai_help_copy_title'), t('ai_help_copy_body'), async () => {
       const msgs = getFilteredMessages();
       if (!msgs.length) return;
       const ok = await copyToClipboard(formatMarkdownExport(convData, msgs, withFrontmatter));
-      flashButton(copyMd, ok ? 'Copied!' : 'Failed');
+      flashButton(copyMd, ok ? t('ai_flash_copied') : t('ai_flash_failed'));
     });
-    const dlMd = makeBtn('.md', '', 'Markdown (.md)', 'Obsidian/Notion note with title, source URL, and preserved code blocks.', () => {
+    const dlMd = makeBtn('.md', '', t('ai_help_md_title'), t('ai_help_md_body'), () => {
       const msgs = getFilteredMessages();
       if (!msgs.length) return;
       downloadBlob(`${safeFilename(convData.title)}.md`, formatMarkdownExport(convData, msgs, withFrontmatter), 'text/markdown;charset=utf-8');
-      flashButton(dlMd, 'Saved');
+      flashButton(dlMd, t('ai_flash_saved'));
     });
-    const dlTxt = makeBtn('.txt', '', 'Plain Text (.txt)', 'Clean text with [USER]/[AI] labels — opens in Notepad or Word.', () => {
+    const dlTxt = makeBtn('.txt', '', t('ai_help_txt_title'), t('ai_help_txt_body'), () => {
       const msgs = getFilteredMessages();
       if (!msgs.length) return;
       downloadBlob(`${safeFilename(convData.title)}.txt`, formatPlainExport(convData, msgs), 'text/plain;charset=utf-8');
-      flashButton(dlTxt, 'Saved');
+      flashButton(dlTxt, t('ai_flash_saved'));
     });
-    const dlJson = makeBtn('.json', '', 'JSON (.json)', 'Full structured backup with metadata, Markdown, and plain text.', () => {
+    const dlJson = makeBtn('.json', '', t('ai_help_json_title'), t('ai_help_json_body'), () => {
       const msgs = getFilteredMessages();
       if (!msgs.length) return;
       downloadBlob(`${safeFilename(convData.title)}.json`, formatJsonExport(convData, msgs), 'application/json;charset=utf-8');
-      flashButton(dlJson, 'Saved');
+      flashButton(dlJson, t('ai_flash_saved'));
     });
-    const dlHtml = makeBtn('.html', '', 'Printable HTML (.html)', 'Standalone offline webpage with styled cards — press Ctrl+P to save as PDF.', () => {
+    const dlHtml = makeBtn('.html', '', t('ai_help_html_title'), t('ai_help_html_body'), () => {
       const msgs = getFilteredMessages();
       if (!msgs.length) return;
       downloadBlob(`${safeFilename(convData.title)}.html`, formatHtmlExport(convData, msgs), 'text/html;charset=utf-8');
-      flashButton(dlHtml, 'Saved');
+      flashButton(dlHtml, t('ai_flash_saved'));
     });
-    const refreshBtn = makeBtn('↻', '', 'Refresh', 'Re-read the active conversation from the page/session.', () => loadCurrentChat());
+    const refreshBtn = makeBtn('↻', '', t('ai_help_refresh_title'), t('ai_help_refresh_body'), () => loadCurrentChat());
 
     btnGroup.onmouseleave = () => defaultHelpText();
     btnGroup.append(copyMd, dlMd, dlTxt, dlJson, dlHtml, refreshBtn);
@@ -1409,12 +1505,13 @@
     renderCurrentMessages();
   }
 
+  // Draws the message cards, or an explanation of why there are none.
   function renderCurrentMessages() {
     if (activeTab !== 'current') return;
     bodyArea.replaceChildren();
     if (isLoadingCurrent) {
-      setHelp('Loading...', 'Reading conversation locally from your active session...');
-      bodyArea.appendChild(el('div', 'ai-ce-empty', 'Loading current conversation locally...'));
+      setHelp(t('ai_loading_title'), t('ai_loading_help'));
+      bodyArea.appendChild(el('div', 'ai-ce-empty', t('ai_loading_body')));
       return;
     }
     if (!convData) return;
@@ -1427,12 +1524,12 @@
     const filtered = getFilteredMessages();
     if (!convData.messages.length) {
       bodyArea.appendChild(
-        el('div', 'ai-ce-empty', 'No messages found in the open view yet. Open a chat (or switch to the "All Chats (Batch)" tab to export any conversation directly!).')
+        el('div', 'ai-ce-empty', t('ai_empty_no_messages'))
       );
       return;
     }
     if (!filtered.length) {
-      bodyArea.appendChild(el('div', 'ai-ce-empty', 'No messages match your search or role filter.'));
+      bodyArea.appendChild(el('div', 'ai-ce-empty', t('ai_empty_no_match')));
       return;
     }
 
@@ -1441,13 +1538,13 @@
     for (const m of filtered) {
       const box = el('div', `ai-ce-msg ${m.role}`);
       const head = el('div', 'ai-ce-msg-head');
-      head.appendChild(el('span', 'ai-ce-role', `#${m.index} · ${m.role === 'user' ? 'User' : convData.platform.name}`));
-      const copyOne = el('button', 'ai-ce-msg-copy', 'Copy');
+      head.appendChild(el('span', 'ai-ce-role', `#${m.index} · ${m.role === 'user' ? t('ai_role_user') : convData.platform.name}`));
+      const copyOne = el('button', 'ai-ce-msg-copy', t('ai_msg_copy'));
       copyOne.type = 'button';
       copyOne.onclick = async () => {
         const ok = await copyToClipboard(m.markdown);
-        copyOne.textContent = ok ? 'Copied!' : 'Failed';
-        setTimeout(() => { copyOne.textContent = 'Copy'; }, 1100);
+        copyOne.textContent = ok ? t('ai_flash_copied') : t('ai_flash_failed');
+        setTimeout(() => { copyOne.textContent = t('ai_msg_copy'); }, 1100);
       };
       head.appendChild(copyOne);
       box.append(head, el('div', 'ai-ce-msg-text', m.markdown));
@@ -1458,6 +1555,7 @@
   }
 
   // ---------- Tab 2: All Chats (Search & Batch Export in 1 Tab!) ----------
+  // Fills the 'All Chats' tab: by API on ChatGPT and Claude, by scanning sidebar links elsewhere.
   async function loadAllChatsList(append = false) {
     const platform = detectPlatform();
     if (!platform.supportsBatchApi) {
@@ -1472,16 +1570,16 @@
         seen.add(full);
         const t = (a.textContent || '').trim();
         if (t.length < 2) return;
-        found.push({ id: full, title: t.slice(0, 90), updated: 'Sidebar', url: full, sidebarOnly: true });
+        found.push({ id: full, title: t.slice(0, 90), updated: t('ai_sidebar'), url: full, sidebarOnly: true });
       });
       allChats = found;
-      batchStatus = 'Batch API is supported on ChatGPT & Claude. Click any chat below to open and export it.';
+      batchStatus = t('ai_batch_unsupported');
       renderAllChatsList();
       return;
     }
 
     isLoadingChats = true;
-    batchStatus = `Loading your ${platform.name} conversations locally...`;
+    batchStatus = t('ai_batch_loading', platform.name);
     renderAllChatsList();
 
     try {
@@ -1501,16 +1599,17 @@
         allChats = await listClaudeConversations();
       }
       batchStatus = allChats.length
-        ? `Loaded ${allChats.length} conversations locally. Select any and export all at once.`
-        : `No conversations returned yet. Make sure you are signed in to ${platform.name}.`;
+        ? t('ai_batch_loaded', allChats.length)
+        : t('ai_batch_none', platform.name);
     } catch (_) {
-      batchStatus = `Could not load ${platform.name} conversation list.`;
+      batchStatus = t('ai_batch_load_failed', platform.name);
     } finally {
       isLoadingChats = false;
       renderAllTab();
     }
   }
 
+  // Chat list after the project filter and the search box.
   function getFilteredChats() {
     const q = normalizeSearch(batchSearch.trim());
     return allChats.filter((c) => {
@@ -1520,6 +1619,7 @@
     });
   }
 
+  // Selects the N newest chats; on ChatGPT it pages in more history first if you asked for more than is loaded.
   async function selectLatestN(n) {
     const platform = detectPlatform();
     const target = Math.max(1, parseInt(n, 10) || 20);
@@ -1536,10 +1636,48 @@
     selectedChatIds.clear();
     const matching = getFilteredChats().filter((c) => !c.sidebarOnly);
     matching.slice(0, target).forEach((c) => selectedChatIds.add(c.id));
-    batchStatus = `Selected the ${Math.min(target, matching.length)} most recent matching chats.`;
+    batchStatus = t('ai_batch_selected_latest', Math.min(target, matching.length));
     renderAllTab();
   }
 
+  // Fetches one chat for the batch, retrying rate limits, server errors and an expired ChatGPT token.
+  // Fetches one chat for a batch, retrying rate limits, server errors and an expired ChatGPT token, and giving up quietly when Stop is pressed.
+  async function fetchBatchChat(platform, id) {
+    let tokenRetried = false;
+    for (let attempt = 0; ; attempt++) {
+      try {
+        return platform.id === 'chatgpt'
+          ? await fetchChatGptConversation(id, includeThinking)
+          : await fetchClaudeConversation(id, includeThinking);
+      } catch (err) {
+        const status = err && err.status;
+        if (status === 401 && platform.id === 'chatgpt' && !tokenRetried) {
+          tokenRetried = true;
+          chatgptAccessToken = null;
+          continue;
+        }
+        if ((status === 429 || status >= 500) && attempt < 2 && !batchStopRequested) {
+          await sleep(1500 * (attempt + 1));
+          if (batchStopRequested) throw Object.assign(new Error('stopped'), { stopped: true });
+          continue;
+        }
+        throw err;
+      }
+    }
+  }
+
+  // One line that tells the truth: how many were exported, which failed, how many were empty.
+  function batchSummary(done, attempted, failed, empty) {
+    let text = t('ai_batch_summary_done', done, attempted);
+    if (failed.length) {
+      const shown = failed.slice(0, 5).map((t) => `"${String(t).slice(0, 40)}"`).join(', ');
+      text += t('ai_batch_summary_failed', failed.length, shown + (failed.length > 5 ? ', ...' : ''));
+    }
+    if (empty.length) text += t('ai_batch_summary_empty', empty.length);
+    return text;
+  }
+
+  // Fetches the checked chats one by one (with a short pause), then bundles them into one MD, TXT or JSON file.
   async function runBatchExport(fmt) {
     if (isBatchExporting) return;
     const platform = detectPlatform();
@@ -1549,26 +1687,36 @@
     isBatchExporting = true;
     batchStopRequested = false;
     const exported = [];
+    const failed = [];
+    const empty = [];
+    let attempted = 0;
 
     try {
       for (let i = 0; i < chosen.length; i++) {
         if (batchStopRequested) break;
         const item = chosen[i];
-        batchStatus = `Fetching ${i + 1} / ${chosen.length}: ${item.title.slice(0, 42)}...`;
+        attempted++;
+        batchStatus = t('ai_batch_fetching', i + 1, chosen.length, item.title.slice(0, 42));
         defaultHelpText();
         try {
-          const conv = platform.id === 'chatgpt'
-            ? await fetchChatGptConversation(item.id, includeThinking)
-            : await fetchClaudeConversation(item.id, includeThinking);
+          const conv = await fetchBatchChat(platform, item.id);
           if (conv && conv.messages && conv.messages.length > 0) {
             exported.push({ ...conv, project: item.project || 'General', platform: platform.name, exportedAt: new Date().toISOString() });
+          } else {
+            empty.push(item.title);
           }
-        } catch (_) {}
+        } catch (err) {
+          if (err && err.stopped) {
+            attempted--;
+            break;
+          }
+          failed.push(item.title);
+        }
         if (i + 1 < chosen.length) await sleep(420);
       }
 
       if (!exported.length) {
-        batchStatus = 'No messages could be fetched for the selected chats.';
+        batchStatus = `${t('ai_batch_none_fetched')} ${batchSummary(0, attempted, failed, empty)}`;
         return;
       }
 
@@ -1606,7 +1754,7 @@
         downloadBlob(`${platform.id}-batch-${exported.length}-chats-${stamp}.md`, md, 'text/markdown;charset=utf-8');
       }
 
-      batchStatus = `Exported ${exported.length} conversation${exported.length === 1 ? '' : 's'} to .${fmt}!`;
+      batchStatus = `${batchSummary(exported.length, attempted, failed, empty)} (.${fmt})`;
     } finally {
       isBatchExporting = false;
       batchStopRequested = false;
@@ -1614,6 +1762,7 @@
     }
   }
 
+  // Toolbar of the 'All Chats' tab: search, project filter, Latest N, selection and export buttons.
   function renderAllTab() {
     controlsBar.replaceChildren();
     const platform = detectPlatform();
@@ -1621,7 +1770,7 @@
     const search = el('input', 'ai-ce-search');
     search.type = 'search';
     search.value = batchSearch;
-    search.placeholder = `Search ${platform.name} chats or projects...`;
+    search.placeholder = t('ai_search_chats', platform.name);
     search.oninput = () => {
       batchSearch = search.value;
       renderAllChatsList();
@@ -1632,13 +1781,13 @@
     let projSelect = null;
     if (projects.length > 1) {
       projSelect = el('select', 'ai-ce-select');
-      projSelect.title = 'Filter chats by Project folder';
-      const optAll = el('option', '', `All Projects (${allChats.length})`);
+      projSelect.title = t('ai_filter_project_tip');
+      const optAll = el('option', '', t('ai_all_projects', allChats.length));
       optAll.value = 'ALL';
       projSelect.appendChild(optAll);
       for (const p of projects) {
         const cnt = allChats.filter((c) => (c.project || 'General') === p).length;
-        const opt = el('option', '', `${p} (${cnt})`);
+        const opt = el('option', '', `${p === 'General' ? t('ai_project_general') : p} (${cnt})`);
         opt.value = p;
         if (p === selectedProject) opt.selected = true;
         projSelect.appendChild(opt);
@@ -1657,8 +1806,8 @@
       includeThinking = thinkCb.checked;
       writePref(STORAGE_KEYS.includeThinking, includeThinking);
     };
-    thinkLbl.title = 'Include Claude / ChatGPT thinking blocks in batch export';
-    thinkLbl.append(thinkCb, document.createTextNode('Thinking'));
+    thinkLbl.title = t('ai_batch_thinking_tip');
+    thinkLbl.append(thinkCb, document.createTextNode(t('ai_chk_thinking')));
 
     const btnGroup = el('div', 'ai-ce-btn-group');
     const makeBtn = (label, cls, helpTitle, helpBody, onClick, disabled = false) => {
@@ -1674,8 +1823,8 @@
 
     // Latest N custom selector
     const latestWrap = el('label', 'ai-ce-num-wrap');
-    latestWrap.title = 'Type how many latest chats to select (e.g. 10, 25, 50) and click Latest';
-    latestWrap.appendChild(document.createTextNode('Latest:'));
+    latestWrap.title = t('ai_latest_tip');
+    latestWrap.appendChild(document.createTextNode(t('ai_latest_label')));
     const latestInput = el('input', 'ai-ce-num-input');
     latestInput.type = 'number';
     latestInput.min = '1';
@@ -1687,33 +1836,33 @@
     };
     latestWrap.appendChild(latestInput);
 
-    const pickLatestBtn = makeBtn('Pick', '', 'Select Latest N Chats', 'Selects the N most recent chats (in current project/search filter) for 1-click batch export.', () => selectLatestN(latestCount), !platform.supportsBatchApi || isBatchExporting);
+    const pickLatestBtn = makeBtn(t('ai_pick'), '', t('ai_pick_title'), t('ai_pick_body'), () => selectLatestN(latestCount), !platform.supportsBatchApi || isBatchExporting);
 
-    const selAllBtn = makeBtn('All', '', 'Select All Shown', 'Checks every conversation currently visible in the list (great for exporting a whole Project folder!).', () => {
+    const selAllBtn = makeBtn(t('ai_all'), '', t('ai_all_title'), t('ai_all_body'), () => {
       getFilteredChats().forEach((c) => { if (!c.sidebarOnly) selectedChatIds.add(c.id); });
       renderAllTab();
     }, !platform.supportsBatchApi || isBatchExporting);
 
-    const selNoneBtn = makeBtn('None', '', 'Clear Selection', 'Unchecks all selected conversations.', () => {
+    const selNoneBtn = makeBtn(t('ai_none'), '', t('ai_none_title'), t('ai_none_body'), () => {
       selectedChatIds.clear();
       renderAllTab();
     }, selectedChatIds.size === 0 || isBatchExporting);
 
     const nSel = selectedChatIds.size;
-    const expMdBtn = makeBtn(`Export MD (${nSel})`, 'ai-ce-btn-primary', 'Batch Markdown (.md)', 'Fetches all checked chats in 1 go and downloads one combined .md archive (Obsidian/Notion ready).', () => runBatchExport('md'), nSel === 0 || isBatchExporting);
-    const expJsonBtn = makeBtn('JSON', '', 'Batch JSON (.json)', 'Downloads all checked chats as a single structured .json archive.', () => runBatchExport('json'), nSel === 0 || isBatchExporting);
-    const expTxtBtn = makeBtn('TXT', '', 'Batch TXT (.txt)', 'Downloads all checked chats as a single plain-text file.', () => runBatchExport('txt'), nSel === 0 || isBatchExporting);
+    const expMdBtn = makeBtn(t('ai_export_md', nSel), 'ai-ce-btn-primary', t('ai_bmd_title'), t('ai_bmd_body'), () => runBatchExport('md'), nSel === 0 || isBatchExporting);
+    const expJsonBtn = makeBtn('JSON', '', t('ai_bjson_title'), t('ai_bjson_body'), () => runBatchExport('json'), nSel === 0 || isBatchExporting);
+    const expTxtBtn = makeBtn('TXT', '', t('ai_btxt_title'), t('ai_btxt_body'), () => runBatchExport('txt'), nSel === 0 || isBatchExporting);
 
     btnGroup.onmouseleave = () => defaultHelpText();
     btnGroup.append(latestWrap, pickLatestBtn, selAllBtn, selNoneBtn, expMdBtn, expJsonBtn, expTxtBtn);
 
     if (isBatchExporting) {
-      const stopBtn = el('button', 'ai-ce-btn ai-ce-btn-danger', 'Stop');
+      const stopBtn = el('button', 'ai-ce-btn ai-ce-btn-danger', t('ai_stop'));
       stopBtn.type = 'button';
       stopBtn.onclick = () => { batchStopRequested = true; };
       btnGroup.appendChild(stopBtn);
     } else if (platform.id === 'chatgpt') {
-      const moreBtn = makeBtn('+50', '', 'Load 50 Older Chats', 'Loads the next 50 conversations from your ChatGPT history.', () => loadAllChatsList(true));
+      const moreBtn = makeBtn('+50', '', t('ai_more_title'), t('ai_more_body'), () => loadAllChatsList(true));
       btnGroup.appendChild(moreBtn);
     }
 
@@ -1722,19 +1871,20 @@
     renderAllChatsList();
   }
 
+  // Draws the clickable chat rows.
   function renderAllChatsList() {
     if (activeTab !== 'all') return;
     bodyArea.replaceChildren();
     defaultHelpText();
 
     if (isLoadingChats && allChats.length === 0) {
-      bodyArea.appendChild(el('div', 'ai-ce-empty', 'Loading your conversation list locally...'));
+      bodyArea.appendChild(el('div', 'ai-ce-empty', t('ai_list_loading')));
       return;
     }
 
     const filtered = getFilteredChats();
     if (!filtered.length) {
-      bodyArea.appendChild(el('div', 'ai-ce-empty', batchSearch ? `No chats matched "${batchSearch}".` : 'No conversations found yet.'));
+      bodyArea.appendChild(el('div', 'ai-ce-empty', batchSearch ? t('ai_list_nomatch', batchSearch) : t('ai_list_empty')));
       return;
     }
 
@@ -1768,7 +1918,7 @@
       }
       if (c.updated) row.appendChild(el('span', 'ai-ce-chat-date', c.updated));
 
-      const openA = el('a', 'ai-ce-chat-open', 'Open ↗');
+      const openA = el('a', 'ai-ce-chat-open', t('ai_open'));
       openA.href = c.url;
       openA.onclick = (e) => e.stopPropagation();
       row.appendChild(openA);
@@ -1778,6 +1928,7 @@
     bodyArea.appendChild(list);
   }
 
+  // Switches tabs. 'All' loads its list the first time it is opened.
   function switchTab(tab) {
     activeTab = tab;
     tabCurrentBtn.classList.toggle('active', tab === 'current');
@@ -1792,6 +1943,7 @@
     }
   }
 
+  // Re-reads the open conversation and redraws.
   async function loadCurrentChat() {
     isLoadingCurrent = true;
     renderCurrentMessages();
@@ -1800,6 +1952,7 @@
     renderCurrentMessages();
   }
 
+  // Creates the dialog once and keeps it hidden until needed.
   function buildModal() {
     if (backdrop) return;
     backdrop = el('div');
@@ -1820,13 +1973,16 @@
     headLeft.append(badgeEl, titleEl);
 
     const tabs = el('div', 'ai-ce-tabs');
-    tabCurrentBtn = el('button', 'ai-ce-tab active', 'Current Chat');
+    tabCurrentBtn = el('button', 'ai-ce-tab active', t('ai_tab_current'));
     tabCurrentBtn.type = 'button';
-    tabCurrentBtn.onclick = () => switchTab('current');
+    tabCurrentBtn.onclick = () => {
+      switchTab('current');
+      if (!isLoadingCurrent && (!convData || convData.url !== location.href)) loadCurrentChat();
+    };
 
-    tabAllBtn = el('button', 'ai-ce-tab ai-ce-tab-batch', '☰ All Chats (Batch)');
+    tabAllBtn = el('button', 'ai-ce-tab ai-ce-tab-batch', t('ai_tab_all'));
     tabAllBtn.type = 'button';
-    tabAllBtn.title = 'Search, filter by Project, pick Latest N, and batch-export multiple chats at once';
+    tabAllBtn.title = t('ai_tab_all_tip');
     tabAllBtn.onclick = () => switchTab('all');
     tabs.append(tabCurrentBtn, tabAllBtn);
 
@@ -1852,6 +2008,7 @@
     renderFooter();
   }
 
+  // Shows the dialog on the requested tab.
   function openModal(initialTab = 'current') {
     buildModal();
     backdrop.classList.add('ai-ce-open');
@@ -1861,11 +2018,13 @@
     }
   }
 
+  // Hides the dialog (the Escape key does the same).
   function closeModal() {
     if (backdrop) backdrop.classList.remove('ai-ce-open');
   }
 
   // ---------- Native Placement (ChatGPT Top-Right, Claude Top-Right + Left Sidebar!) ----------
+  // Looks for the site's own Share button near the top right, so ours can sit politely beside it. Matches English and Portuguese labels.
   function findShareButton() {
     const candidates = Array.from(document.querySelectorAll('header button, [role="banner"] button, main button'));
     for (const b of candidates) {
@@ -1880,7 +2039,10 @@
     return null;
   }
 
+  // Puts the Export button next to Share. Returns true when it is in place, which also hides the floating pill.
   function mountHeaderExportButton() {
+    const existing = document.getElementById('ai-ce-header-btn');
+    if (existing && existing.isConnected && existing.getClientRects().length > 0) return true;
     const platform = detectPlatform();
     let anchorParent = null;
     let insertBeforeNode = null;
@@ -1905,8 +2067,8 @@
       btn = el('button', 'ai-ce-header-btn');
       btn.id = 'ai-ce-header-btn';
       btn.type = 'button';
-      btn.title = 'Export this chat or batch-export all chats (MD / TXT / JSON / HTML)';
-      btn.append(el('span', 'ai-ce-header-dot'), el('span', '', 'Export Chat'));
+      btn.title = t('ai_header_btn_tip');
+      btn.append(el('span', 'ai-ce-header-dot'), el('span', '', t('ai_export_chat')));
       btn.onclick = (e) => {
         e.preventDefault();
         e.stopPropagation();
@@ -1923,6 +2085,7 @@
     return true;
   }
 
+  // Claude only: adds an 'Export All Chats' entry under a known sidebar link.
   function mountClaudeSidebarButton() {
     if (detectPlatform().id !== 'claude') return false;
     if (document.getElementById('ai-ce-sidebar-btn')) return true;
@@ -1935,7 +2098,7 @@
     const sbtn = el('button', 'ai-ce-sidebar-btn');
     sbtn.id = 'ai-ce-sidebar-btn';
     sbtn.type = 'button';
-    sbtn.append(el('span', 'ai-ce-header-dot'), el('span', '', 'Export All Chats'));
+    sbtn.append(el('span', 'ai-ce-header-dot'), el('span', '', t('ai_export_all_chats')));
     sbtn.onclick = (e) => {
       e.preventDefault();
       e.stopPropagation();
@@ -1945,15 +2108,23 @@
     return true;
   }
 
+  // Adds 'Export Chat' to the site's chat menus, except menus opened from the sidebar list (those belong to a different chat).
   function injectIntoOpenContextMenus() {
     document.querySelectorAll('[role="menu"]').forEach((menu) => {
       if (menu.querySelector('.ai-ce-menu-item')) return;
-      const txt = (menu.textContent || '').toLowerCase();
-      if (!/(share|rename|archive|delete|pin|compartilhar|renomear|arquivar|excluir|fixar)/i.test(txt)) return;
+      // Menus opened from the sidebar chat list belong to another chat, not the open one
+      const triggerId = menu.getAttribute('aria-labelledby');
+      const trigger = triggerId ? document.getElementById(triggerId) : null;
+      if (trigger && trigger.closest('nav, aside')) return;
+      const rows = Array.from(menu.querySelectorAll('[role="menuitem"]'));
+      const looksRight = rows.length
+        ? rows.some((r) => /\b(share|rename|archive|delete|pin|compartilhar|renomear|arquivar|excluir|fixar)\b/i.test(r.textContent || ''))
+        : /(share|rename|archive|delete|pin|compartilhar|renomear|arquivar|excluir|fixar)/i.test(menu.textContent || '');
+      if (!looksRight) return;
       const item = el('button', 'ai-ce-menu-item');
       item.type = 'button';
       item.setAttribute('role', 'menuitem');
-      item.append(el('span', '', 'Export Chat'), el('span', 'ai-ce-menu-tag', 'MD · TXT · HTML'));
+      item.append(el('span', '', t('ai_export_chat')), el('span', 'ai-ce-menu-tag', 'MD · TXT · HTML'));
       item.onclick = (e) => {
         e.preventDefault();
         e.stopPropagation();
@@ -1964,7 +2135,9 @@
     });
   }
 
+  // Single-page apps rebuild their header whenever they feel like it, so we keep checking where our buttons are.
   function syncPlacement() {
+    if (document.hidden) return;
     const headerOk = mountHeaderExportButton();
     const sidebarOk = mountClaudeSidebarButton();
     if (launcher) {
@@ -1972,6 +2145,7 @@
     }
   }
 
+  // Lets the toolbar popup ask this page to open the dialog.
   function registerToolbarListener() {
     const api = typeof chrome !== 'undefined' ? chrome : (typeof browser !== 'undefined' ? browser : null);
     if (!api || !api.runtime || !api.runtime.onMessage) return;
@@ -1983,6 +2157,7 @@
     });
   }
 
+  // Start-up: styles, floating pill, listeners, and the periodic placement check (skipped while the tab is hidden).
   function init() {
     injectStyles();
     launcher = el('div');
@@ -1997,9 +2172,12 @@
     setInterval(syncPlacement, 1400);
   }
 
+  // Run now if the page is ready, or as soon as it is.
   if (document.readyState === 'loading') {
     document.addEventListener('DOMContentLoaded', init, { once: true });
   } else {
     init();
   }
+
+  // If you are reading this, you made it to the end of the file. Take a bow: most people stop at the CSS.
 })();

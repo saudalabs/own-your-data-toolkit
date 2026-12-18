@@ -1,15 +1,25 @@
+/*
+ * Top Posts for Instagram: content script.
+ * Scans a profile through the same GraphQL endpoint the Instagram grid uses,
+ * then lets you sort, filter, search, copy and export the results.
+ * Everything runs inside your browser; nothing is sent anywhere else.
+ */
 (() => {
   'use strict';
 
+  // Run once per page: a second injection would double every listener and panel.
   if (window.__IG_TOP_POSTS_LOADED__) return;
   window.__IG_TOP_POSTS_LOADED__ = true;
 
   const KOFI_URL = 'https://ko-fi.com/saudalabs';
 
+  // Instagram-side identifiers. They change now and then; when they do, the scan
+  // fails politely and this is the first place to look.
   const APP_ID = '936619743392459'; // Public Instagram web app ID
   const POSTS_DOC_ID = '29678261108461971'; // Same GraphQL query used by Instagram's profile grid
   const DELAY_MS = 1500; // Delay between pages to reduce rate-limit risk
 
+  // localStorage keys for the two remembered choices (button hidden, support card dismissed).
   const STORAGE_KEYS = {
     btnHidden: 'ig_tp_btn_hidden',
     kofiDismissed: 'ig_tp_kofi_dismissed',
@@ -25,6 +35,7 @@
     'audio', 'locations', 'tags', 'hashtags', 'ar', 'fxcal', 'a', 'c', 's',
   ]);
 
+  // Profile tabs that still count as "this is a profile page" (instagram.com/name/reels etc.).
   const PROFILE_SUBTABS = new Set(['reels', 'tagged', 'channel', 'guides', 'saved', 'reposts']);
   const USERNAME_RE = /^[a-zA-Z0-9._]{1,30}$/;
 
@@ -33,8 +44,30 @@
     ? content.fetch.bind(content)
     : (url, opts = {}) => fetch(url, { credentials: 'include', ...opts });
 
+  // Tiny promise-based pause, used to be gentle between pages.
   const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
+  // ---------- Translations ----------
+  // Translations come from _locales; Firefox exposes `browser`, Chromium exposes `chrome`
+  const i18nApi = (typeof browser !== 'undefined' && browser.i18n) ? browser.i18n
+    : (typeof chrome !== 'undefined' && chrome.i18n) ? chrome.i18n
+    : null;
+
+  // t('key', a, b) -> translated text with $1, $2 filled in (falls back to the key itself)
+  function t(key, ...values) {
+    const msg = i18nApi ? i18nApi.getMessage(key, values.map(String)) : '';
+    return msg || key;
+  }
+
+  // Locale used to display numbers and dates (exports keep ISO dates)
+  const UI_LOCALE = (() => {
+    try {
+      const lang = i18nApi && i18nApi.getUILanguage();
+      return lang && Intl.NumberFormat.supportedLocalesOf(lang).length ? lang : 'en-US';
+    } catch (_) { return 'en-US'; }
+  })();
+
+  // localStorage can throw (private mode, blocked storage), so both helpers swallow errors and move on.
   function readPref(key) {
     try { return localStorage.getItem(key) === '1'; } catch (_) { return false; }
   }
@@ -46,6 +79,7 @@
     } catch (_) {}
   }
 
+  // Lowercase and strip accents so "cafe" finds "café" and nobody has to remember where the accents go.
   function normalizeSearch(str) {
     return (str || '')
       .toLowerCase()
@@ -53,6 +87,7 @@
       .replace(/[\u0300-\u036f]/g, '');
   }
 
+  // Returns the username when the current URL is a profile (or one of its tabs), otherwise null.
   function getProfileUsername() {
     const segs = location.pathname.split('/').filter(Boolean);
     if (segs.length === 0) return null;
@@ -64,6 +99,7 @@
     return null;
   }
 
+  // Headers the web app itself sends; Instagram tends to ignore callers that do not look like it.
   function buildHeaders() {
     const h = {
       'x-ig-app-id': APP_ID,
@@ -79,6 +115,7 @@
     return h;
   }
 
+  // Digs a token out of the inline scripts of the page. Not pretty, but that is where Instagram keeps them.
   function extractPageToken(re) {
     const scripts = document.querySelectorAll('script');
     for (const s of scripts) {
@@ -90,7 +127,9 @@
     return null;
   }
 
+  // Fetches one page (12 posts) of a profile. Returns { items, more, cursor }; throws readable errors.
   async function graphqlPosts(username, after) {
+    // The long list of relay flags mirrors what the web app sends. Trimming it is tempting, but the server can be picky.
     const vars = {
       after: after || null,
       before: null,
@@ -144,10 +183,10 @@
     });
 
     if (r.status === 429) {
-      throw new Error('Instagram rate-limited requests. Please wait a few minutes and try again.');
+      throw new Error(t('ig_err_rate_limit'));
     }
     if (!r.ok) {
-      throw new Error(`Instagram returned error ${r.status}. Make sure you are signed in and the profile is accessible.`);
+      throw new Error(t('ig_err_http', r.status));
     }
 
     const j = await r.json();
@@ -156,8 +195,8 @@
       const apiMsg = j && j.errors && j.errors[0] && j.errors[0].message;
       throw new Error(
         apiMsg
-          ? `Instagram error: ${apiMsg}`
-          : 'Unexpected response from Instagram. This profile may be private or require sign-in.'
+          ? t('ig_err_api', apiMsg)
+          : t('ig_err_unexpected')
       );
     }
 
@@ -170,10 +209,13 @@
     };
   }
 
+  // Boils a raw Instagram node down to the few fields we care about.
+  // likes = -1 means "hidden by the owner"; views stay 0 for photos.
   function toPost(it) {
     const img = it.image_versions2
       || (it.carousel_media && it.carousel_media[0] && it.carousel_media[0].image_versions2);
     const candidates = img && Array.isArray(img.candidates) ? img.candidates : [];
+    // With more than three sizes take the fourth (a mid-sized thumbnail); otherwise the first one.
     const thumb = candidates.length
       ? (candidates[candidates.length > 3 ? 3 : 0].url || '')
       : '';
@@ -202,13 +244,14 @@
     };
   }
 
+  // Display formatting only: numbers and dates follow the browser language, exports use ISO dates.
   function formatNumber(n) {
-    return n.toLocaleString('en-US');
+    return n.toLocaleString(UI_LOCALE);
   }
 
   function formatDate(d) {
     if (!d || Number.isNaN(d.getTime()) || d.getTime() === 0) return '';
-    return d.toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
+    return d.toLocaleDateString(UI_LOCALE, { month: 'short', day: 'numeric', year: 'numeric' });
   }
 
   function formatIsoDate(d) {
@@ -216,6 +259,7 @@
     return d.toISOString().slice(0, 10);
   }
 
+  // Modern clipboard API first; falls back to the old hidden-textarea trick for stricter pages.
   async function copyToClipboard(text) {
     try {
       if (navigator.clipboard && navigator.clipboard.writeText) {
@@ -240,6 +284,7 @@
     }
   }
 
+  // Saves text as a file by clicking an invisible link, the web's oldest magic trick.
   function downloadBlob(filename, contentStr, mimeType) {
     const blob = new Blob([contentStr], { type: mimeType });
     const url = URL.createObjectURL(blob);
@@ -252,6 +297,7 @@
     setTimeout(() => URL.revokeObjectURL(url), 1500);
   }
 
+  // Quotes a CSV cell only when it needs it (comma, quote or line break).
   function csvCell(value) {
     const str = String(value ?? '');
     if (/[",\r\n]/.test(str)) {
@@ -260,10 +306,19 @@
     return str;
   }
 
+  // Why this exists: a caption like =HYPERLINK(...) would run as a formula the moment the CSV is opened.
+  // Spreadsheets treat a leading = + - @ (or tab / CR) as a formula, so defuse it with a quote.
+  function neutralizeFormula(value) {
+    const str = String(value ?? '');
+    return /^[=+\-@\t\r]/.test(str) ? "'" + str : str;
+  }
+
+  // Keeps usernames safe to use inside a file name.
   function safeFilenamePart(str) {
     return String(str || 'profile').replace(/[^a-zA-Z0-9._-]/g, '_');
   }
 
+  // Every selector is prefixed with ig-tp- so we never fight with Instagram's own CSS (we would lose).
   // ---------- Scoped Styles ----------
   const STYLES = `
     #ig-tp-launcher {
@@ -1013,6 +1068,7 @@
     }
   `;
 
+  // Injects the stylesheet once, however many times the panel is opened.
   function ensureStyles() {
     if (document.getElementById('ig-tp-styles')) return;
     const style = document.createElement('style');
@@ -1021,6 +1077,13 @@
     (document.head || document.documentElement).appendChild(style);
   }
 
+  // Post types stay English in data (CSV/JSON); this is only the on-screen name
+  const TYPE_LABEL_KEYS = { Photo: 'ig_type_photo', Video: 'ig_type_video', Carousel: 'ig_type_carousel' };
+  function typeLabel(type) {
+    return t(TYPE_LABEL_KEYS[type] || 'ig_type_photo');
+  }
+
+  // Shorthand for creating an element. textContent is used on purpose: captions are never parsed as HTML.
   function el(tag, className, text) {
     const node = document.createElement(tag);
     if (className) node.className = className;
@@ -1030,6 +1093,10 @@
 
   // ---------- Application State ----------
   const ALL_MEDIA_TYPES = ['Photo', 'Video', 'Carousel'];
+  // How many cards are drawn at once (thousands of cards make the panel wheeze), and how long to wait
+  // after the last keystroke before searching.
+  const RENDER_STEP = 200;
+  const SEARCH_DEBOUNCE_MS = 150;
 
   let currentProfile = null;
   let scannedUsername = null;
@@ -1038,11 +1105,14 @@
   let stopRequested = false;
   let scanRunId = 0;
 
+  // User choices. They survive closing and reopening the panel, so you do not have to start over.
   let selectedLimit = '200'; // '50' | '100' | '200' | '500' | '1000' | 'custom' | 'all'
   let customScanCount = 300;
   let selectedSort = 'likes';
   let selectedTypes = new Set(); // Empty set = all media types combined
   let searchQuery = '';
+  let searchTimer = null;
+  let renderLimit = RENDER_STEP; // Max cards drawn at once; "Show more" raises it
   let exportScope = '25'; // '5' | '10' | '25' | '50' | 'all' | 'custom'
   let customExportCount = 15;
   let hoveredExportKind = null;
@@ -1076,6 +1146,7 @@
   let footerArea = null;
 
   // ---------- Floating Launcher (Profiles Only, Away from Chat) ----------
+  // Draws the floating button (or its edge tab when hidden). Only shown on profile pages and not while the panel is open.
   function renderLauncher() {
     if (!document.body) return;
     ensureStyles();
@@ -1095,8 +1166,8 @@
     if (btnHidden) {
       const tab = el('button', 'ig-tp-edge-tab', '‹ 🔥');
       tab.type = 'button';
-      tab.title = 'Show Top Posts button';
-      tab.setAttribute('aria-label', 'Show Top Posts button');
+      tab.title = t('ig_launcher_show');
+      tab.setAttribute('aria-label', t('ig_launcher_show'));
       tab.onclick = () => {
         btnHidden = false;
         writePref(STORAGE_KEYS.btnHidden, false);
@@ -1108,9 +1179,9 @@
 
     const pill = el('div', 'ig-tp-pill');
 
-    const openBtn = el('button', 'ig-tp-open-btn', '🔥 Top Posts');
+    const openBtn = el('button', 'ig-tp-open-btn', t('ig_brand'));
     openBtn.type = 'button';
-    openBtn.title = `Analyze top posts for @${currentProfile}`;
+    openBtn.title = t('ig_launcher_open_title', currentProfile);
     openBtn.onclick = () => {
       const u = getProfileUsername();
       if (u) openPanel(u);
@@ -1118,8 +1189,8 @@
 
     const hideBtn = el('button', 'ig-tp-hide-btn', '✕');
     hideBtn.type = 'button';
-    hideBtn.title = 'Hide button (minimizes to right edge)';
-    hideBtn.setAttribute('aria-label', 'Hide Top Posts button');
+    hideBtn.title = t('ig_launcher_hide_title');
+    hideBtn.setAttribute('aria-label', t('ig_launcher_hide_aria'));
     hideBtn.onclick = (e) => {
       e.stopPropagation();
       btnHidden = true;
@@ -1132,10 +1203,12 @@
   }
 
   // ---------- Filtering & Sorting ----------
+  // Simple engagement score: likes + 3 x comments. Views are left out so photos and videos compete fairly.
   function engagementScore(p) {
     return Math.max(0, p.likes) + p.comments * 3;
   }
 
+  // Turns the chosen preset into a number; falls back to 200 if the custom field holds nonsense.
   function resolveScanLimit() {
     if (selectedLimit === 'all') return Infinity;
     if (selectedLimit === 'custom') {
@@ -1145,6 +1218,7 @@
     return parseInt(selectedLimit, 10) || 200;
   }
 
+  // English label for the active type filter. It goes into the JSON export, so it is not translated.
   function getActiveTypesLabel() {
     if (selectedTypes.size === 0) return 'All types';
     return ALL_MEDIA_TYPES
@@ -1153,6 +1227,7 @@
       .join(' + ');
   }
 
+  // Highlights the active type pills. An empty selection means "All".
   function syncTypePillsUI() {
     const isAll = selectedTypes.size === 0;
     typePillButtons.forEach((btn) => {
@@ -1163,6 +1238,7 @@
     });
   }
 
+  // Pills combine: Photos + Videos works. Selecting every type is the same as "All", so it resets.
   function toggleMediaType(type) {
     if (type === 'all') {
       selectedTypes.clear();
@@ -1177,9 +1253,11 @@
       }
     }
     syncTypePillsUI();
+    renderLimit = RENDER_STEP;
     renderPosts();
   }
 
+  // The single source of truth for what is shown AND exported: type filter, search terms (all must match), then sort.
   function getFilteredSortedPosts() {
     const terms = normalizeSearch(searchQuery).trim().split(/\s+/).filter(Boolean);
     const filtered = posts.filter((p) => {
@@ -1202,6 +1280,7 @@
     return filtered;
   }
 
+  // Applies the export size (Top 5, Top 25, custom, all) to an already sorted list.
   function getScopedPosts(list) {
     if (exportScope === 'all') return list;
     const raw = exportScope === 'custom' ? customExportCount : exportScope;
@@ -1209,45 +1288,34 @@
     return Number.isFinite(n) && n > 0 ? list.slice(0, n) : list;
   }
 
+  // Text for the help box in the export menu, explaining what each option will produce.
   function getExportHelpInfo(kind) {
     const filtered = getFilteredSortedPosts();
     const slice = getScopedPosts(filtered);
     const count = slice.length;
-    const postWord = count === 1 ? 'post' : 'posts';
     const scopePhrase = exportScope === 'all'
-      ? `all ${formatNumber(count)} matching ${postWord}`
-      : `the Top ${formatNumber(count)} matching ${postWord}`;
+      ? t(count === 1 ? 'ig_scope_all_one' : 'ig_scope_all_many', formatNumber(count))
+      : t(count === 1 ? 'ig_scope_top_one' : 'ig_scope_top_many', formatNumber(count));
 
-    if (kind === 'csv') {
+    const helpKeys = {
+      csv: ['ig_help_csv_title', 'ig_help_csv_body'],
+      json: ['ig_help_json_title', 'ig_help_json_body'],
+      txt: ['ig_help_txt_title', 'ig_help_txt_body'],
+      copy: ['ig_help_copy_title', 'ig_help_copy_body'],
+    };
+    if (helpKeys[kind]) {
       return {
-        title: `Spreadsheet (.csv) — ${scopePhrase}`,
-        body: `Opens directly in Excel or Google Sheets. Includes ${scopePhrase} using your current sort, type filters & search. Columns: Rank, Direct Instagram Link, Type, Date, Likes, Comments, Views, Engagement Score, and full Caption.`,
-      };
-    }
-    if (kind === 'json') {
-      return {
-        title: `Structured data (.json) — ${scopePhrase}`,
-        body: `Best for backups, scripts, or importing into other tools. Includes scan details (username, sort order, active filters, search term) plus ${scopePhrase} with every metric, direct Instagram link, and full caption.`,
-      };
-    }
-    if (kind === 'txt') {
-      return {
-        title: `Plain text captions (.txt) — ${scopePhrase}`,
-        body: `Downloads text only (no images) for ${scopePhrase}. Each post includes rank, likes/comments/views, date, direct Instagram link, and full caption — separated by a dashed line (----).`,
-      };
-    }
-    if (kind === 'copy') {
-      return {
-        title: `Copy to clipboard (no file) — ${scopePhrase}`,
-        body: `Copies ${scopePhrase} straight to your clipboard so you can paste into Docs, Notion, or AI tools. Includes rank, metrics, direct Instagram link, and full caption — separated by a dashed line (----).`,
+        title: t(helpKeys[kind][0], scopePhrase),
+        body: t(helpKeys[kind][1], scopePhrase),
       };
     }
     return {
-      title: `Ready to export ${scopePhrase}`,
-      body: 'Hover over any option above to see what kind of file it is, which columns or links are included, and how posts are separated.',
+      title: t('ig_help_default_title', scopePhrase),
+      body: t('ig_help_default_body'),
     };
   }
 
+  // Keeps the export menu in step with the current scope, counts and hovered option.
   function updateExportMenuUI() {
     if (!exportMenu) return;
     const filtered = getFilteredSortedPosts();
@@ -1255,8 +1323,8 @@
 
     if (exportCountBadge) {
       exportCountBadge.textContent = exportScope === 'all'
-        ? `All ${formatNumber(slice.length)} matching`
-        : `Top ${formatNumber(slice.length)} of ${formatNumber(filtered.length)}`;
+        ? t('ig_export_badge_all', formatNumber(slice.length))
+        : t('ig_export_badge_top', formatNumber(slice.length), formatNumber(filtered.length));
     }
     scopeButtons.forEach((b) => {
       b.classList.toggle('ig-tp-active', b.dataset.scope === exportScope);
@@ -1269,17 +1337,20 @@
     if (exportHelpBody) exportHelpBody.textContent = info.body;
   }
 
+  // One readable block per post, separated by a dashed line. Used by the .txt download and the clipboard.
   function formatCaptionsBlock(list) {
     return list.map((p, idx) => {
-      const likesText = p.likes < 0 ? 'Likes: hidden' : `Likes: ${formatNumber(p.likes)}`;
-      const viewsText = p.views > 0 ? ` | Views: ${formatNumber(p.views)}` : '';
-      const header = `#${idx + 1} | ${likesText} | Comments: ${formatNumber(p.comments)}${viewsText} | ${p.type} | ${formatIsoDate(p.date)}`;
-      const captionText = p.caption.trim() || '(no caption)';
+      const likesText = p.likes < 0 ? t('ig_txt_likes_hidden') : t('ig_txt_likes', formatNumber(p.likes));
+      const viewsText = p.views > 0 ? ` | ${t('ig_txt_views', formatNumber(p.views))}` : '';
+      const header = `#${idx + 1} | ${likesText} | ${t('ig_txt_comments', formatNumber(p.comments))}${viewsText} | ${typeLabel(p.type)} | ${formatIsoDate(p.date)}`;
+      const captionText = p.caption.trim() || t('ig_txt_no_caption');
       return `${header}\n${p.url}\n${captionText}`;
     }).join('\n' + '-'.repeat(48) + '\n');
   }
 
   // ---------- Export Actions ----------
+  // Builds and downloads the chosen file. CSV headers and JSON keys are deliberately NOT translated,
+  // so exports keep working in whatever spreadsheet or script already reads them.
   function runExport(kind) {
     const filtered = getFilteredSortedPosts();
     const slice = getScopedPosts(filtered);
@@ -1303,9 +1374,10 @@
           p.comments,
           p.views,
           engagementScore(p),
-          p.caption,
+          neutralizeFormula(p.caption),
         ]);
       });
+      // The BOM makes Excel read the file as UTF-8 instead of mangling every accent.
       const csv = '\uFEFF' + rows.map((r) => r.map(csvCell).join(',')).join('\r\n');
       downloadBlob(`${baseName}.csv`, csv, 'text/csv;charset=utf-8');
     } else if (kind === 'json') {
@@ -1338,11 +1410,12 @@
     closeExportMenu();
   }
 
+  // Copies captions and briefly shows the result on the button that was clicked.
   async function copyCaptionsList(list, triggerBtn, defaultLabel) {
     if (!list.length) return;
     const ok = await copyToClipboard(formatCaptionsBlock(list));
     if (triggerBtn) {
-      triggerBtn.textContent = ok ? `✓ Copied ${list.length}` : 'Copy failed';
+      triggerBtn.textContent = ok ? t('ig_copied_n', list.length) : t('ig_copy_failed');
       setTimeout(() => {
         if (triggerBtn) triggerBtn.textContent = defaultLabel;
       }, 1800);
@@ -1354,12 +1427,14 @@
   }
 
   // ---------- Panel Rendering ----------
+  // Writes the status line; warnings are drawn in amber.
   function setStatus(text, isWarning) {
     if (!statusTextEl) return;
     statusTextEl.textContent = text;
     statusTextEl.classList.toggle('ig-tp-status-warn', Boolean(isWarning));
   }
 
+  // Progress bar: a filling bar for a known total, a sliding stripe for "All posts" (nobody knows the total).
   function updateProgress(loaded, total) {
     if (!progressTrack || !progressFill) return;
     if (!scanning) {
@@ -1378,6 +1453,7 @@
     }
   }
 
+  // Enables, disables and relabels the toolbar according to the current state (scanning, no posts, no matches).
   function updateControlsState() {
     if (!backdrop) return;
     const hasPosts = posts.length > 0;
@@ -1390,7 +1466,7 @@
     }
     if (startBtn) {
       startBtn.disabled = scanning;
-      startBtn.textContent = scanning ? 'Scanning…' : (hasPosts ? 'Rescan' : 'Start Scan');
+      startBtn.textContent = scanning ? t('ig_btn_scanning') : (hasPosts ? t('ig_btn_rescan') : t('ig_btn_start'));
     }
     if (stopBtn) {
       stopBtn.style.display = scanning ? 'inline-flex' : 'none';
@@ -1398,8 +1474,8 @@
     if (copyAllBtn) {
       copyAllBtn.disabled = filteredCount === 0;
       copyAllBtn.title = filteredCount > 0
-        ? `Copy all ${formatNumber(filteredCount)} currently shown posts (rank, stats, direct Instagram link & full caption, separated by dashed lines). Use Export to copy only a custom Top N.`
-        : 'Copy captions of currently shown posts';
+        ? t('ig_copyall_title', formatNumber(filteredCount))
+        : t('ig_copyall_title_none');
     }
     if (exportBtn) {
       exportBtn.disabled = filteredCount === 0;
@@ -1414,13 +1490,14 @@
       if (!hasPosts) {
         countTextEl.textContent = '';
       } else if (filteredCount === posts.length) {
-        countTextEl.textContent = `${formatNumber(posts.length)} posts`;
+        countTextEl.textContent = t('ig_count_posts', formatNumber(posts.length));
       } else {
-        countTextEl.textContent = `Showing ${formatNumber(filteredCount)} of ${formatNumber(posts.length)}`;
+        countTextEl.textContent = t('ig_count_showing', formatNumber(filteredCount), formatNumber(posts.length));
       }
     }
   }
 
+  // Support card on first run; after it is dismissed, a quiet one-line footer takes its place.
   function renderFooter() {
     if (!footerArea) return;
     footerArea.replaceChildren();
@@ -1430,22 +1507,22 @@
 
       const textBox = el('div', 'ig-tp-kofi-text');
       textBox.appendChild(
-        el('span', 'ig-tp-kofi-title', '☕ 100% free & private — built by an indie maker')
+        el('span', 'ig-tp-kofi-title', t('ig_kofi_title'))
       );
       textBox.appendChild(
-        el('span', '', 'Saved you time, or want a feature / custom tweak? Say hi or support development on Ko-fi.')
+        el('span', '', t('ig_kofi_text'))
       );
 
       const actions = el('div', 'ig-tp-kofi-actions');
-      const link = el('a', 'ig-tp-kofi-link', '☕ Support or Request on Ko-fi ↗');
+      const link = el('a', 'ig-tp-kofi-link', t('ig_kofi_link'));
       link.href = KOFI_URL;
       link.target = '_blank';
       link.rel = 'noopener noreferrer';
 
       const dismiss = el('button', 'ig-tp-kofi-dismiss', '✕');
       dismiss.type = 'button';
-      dismiss.title = 'Dismiss support card';
-      dismiss.setAttribute('aria-label', 'Dismiss support card');
+      dismiss.title = t('ig_kofi_dismiss');
+      dismiss.setAttribute('aria-label', t('ig_kofi_dismiss'));
       dismiss.onclick = () => {
         kofiDismissed = true;
         writePref(STORAGE_KEYS.kofiDismissed, true);
@@ -1457,8 +1534,8 @@
       footerArea.appendChild(card);
     } else {
       const mini = el('div', 'ig-tp-footer-mini');
-      mini.appendChild(el('span', '', '100% local in your browser · Zero data collected'));
-      const supportLink = el('a', '', '☕ Support or request features on Ko-fi ↗');
+      mini.appendChild(el('span', '', t('ig_footer_privacy')));
+      const supportLink = el('a', '', t('ig_footer_support'));
       supportLink.href = KOFI_URL;
       supportLink.target = '_blank';
       supportLink.rel = 'noopener noreferrer';
@@ -1467,29 +1544,30 @@
     }
   }
 
+  // The welcome screen shown before the first scan: pick a size, press the big button.
   function renderStartScreen(username) {
     const box = el('div', 'ig-tp-empty');
-    box.appendChild(el('h3', '', `Analyze @${username}'s top posts`));
+    box.appendChild(el('h3', '', t('ig_start_title', username)));
     box.appendChild(
-      el('p', '', 'Pick how many recent posts to scan, then sort by likes, comments, or views, search captions, copy text, or export to CSV / JSON.')
+      el('p', '', t('ig_start_desc'))
     );
 
     const presetsWrap = el('div', 'ig-tp-presets');
     const presetDefs = [
-      ['50', '50 posts'],
-      ['200', '200 posts'],
-      ['500', '500 posts'],
-      ['custom', 'Custom…'],
-      ['all', 'All posts'],
+      ['50', t('ig_n_posts', 50)],
+      ['200', t('ig_n_posts', 200)],
+      ['500', t('ig_n_posts', 500)],
+      ['custom', t('ig_opt_custom')],
+      ['all', t('ig_opt_all')],
     ];
     const startCustomRow = el('div', 'ig-tp-start-custom' + (selectedLimit === 'custom' ? ' ig-tp-show' : ''));
-    startCustomRow.appendChild(el('span', '', 'Posts to scan:'));
+    startCustomRow.appendChild(el('span', '', t('ig_start_custom_label')));
     const startCustomInput = el('input', 'ig-tp-input');
     startCustomInput.type = 'number';
     startCustomInput.min = '1';
     startCustomInput.max = '50000';
     startCustomInput.value = String(customScanCount);
-    startCustomInput.placeholder = 'e.g. 350';
+    startCustomInput.placeholder = t('ig_start_custom_ph');
     startCustomInput.oninput = () => {
       const n = parseInt(startCustomInput.value, 10);
       if (Number.isFinite(n) && n > 0) {
@@ -1520,7 +1598,7 @@
     });
     box.append(presetsWrap, startCustomRow);
 
-    const cta = el('button', 'ig-tp-btn ig-tp-btn-primary', '🔥 Start Scan');
+    const cta = el('button', 'ig-tp-btn ig-tp-btn-primary', t('ig_start_cta'));
     cta.type = 'button';
     cta.style.padding = '10px 22px';
     cta.style.fontSize = '14px';
@@ -1531,13 +1609,14 @@
       el(
         'div',
         'ig-tp-empty-note',
-        '100% local & free. "All posts" pauses ~1.5s per 12 posts to avoid Instagram rate limits — you can click Stop anytime.'
+        t('ig_start_note')
       )
     );
 
     bodyArea.replaceChildren(box);
   }
 
+  // Redraws the card grid from scratch. Only the first renderLimit cards are built; the rest wait behind "Show more".
   function renderPosts() {
     if (!bodyArea) return;
     updateControlsState();
@@ -1552,17 +1631,18 @@
     const list = getFilteredSortedPosts();
     if (list.length === 0) {
       const empty = el('div', 'ig-tp-empty');
-      empty.appendChild(el('h3', '', 'No matching posts'));
+      empty.appendChild(el('h3', '', t('ig_none_title')));
       empty.appendChild(
-        el('p', '', 'Try a different keyword or switch the media type filter back to "All".')
+        el('p', '', t('ig_none_desc'))
       );
-      const resetBtn = el('button', 'ig-tp-btn', 'Clear filters');
+      const resetBtn = el('button', 'ig-tp-btn', t('ig_clear_filters'));
       resetBtn.type = 'button';
       resetBtn.onclick = () => {
         searchQuery = '';
         selectedTypes.clear();
         if (searchInput) searchInput.value = '';
         syncTypePillsUI();
+        renderLimit = RENDER_STEP;
         renderPosts();
       };
       empty.appendChild(resetBtn);
@@ -1573,19 +1653,19 @@
     const grid = el('div', 'ig-tp-grid');
     const frag = document.createDocumentFragment();
 
-    list.forEach((p, idx) => {
+    list.slice(0, renderLimit).forEach((p, idx) => {
       const card = el('article', 'ig-tp-card');
 
       const thumbLink = el('a', 'ig-tp-thumb-link');
       thumbLink.href = p.url;
       thumbLink.target = '_blank';
       thumbLink.rel = 'noopener noreferrer';
-      thumbLink.title = p.caption ? p.caption.slice(0, 400) : 'Open post on Instagram';
+      thumbLink.title = p.caption ? p.caption.slice(0, 400) : t('ig_card_open_post');
 
       if (p.thumb) {
         const img = el('img', 'ig-tp-thumb');
         img.src = p.thumb;
-        img.alt = `Post #${idx + 1}`;
+        img.alt = t('ig_card_alt', idx + 1);
         img.loading = 'lazy';
         img.referrerPolicy = 'no-referrer';
         thumbLink.appendChild(img);
@@ -1596,14 +1676,14 @@
         'ig-tp-rank-badge' + (idx < 3 ? ' ig-tp-rank-top' : ''),
         `#${idx + 1}`
       );
-      const typeBadge = el('span', 'ig-tp-type-badge', p.type);
+      const typeBadge = el('span', 'ig-tp-type-badge', typeLabel(p.type));
       thumbLink.append(rankBadge, typeBadge);
 
       const info = el('div', 'ig-tp-card-info');
 
       const metrics = el('div', 'ig-tp-metrics');
       metrics.appendChild(
-        el('span', '', `❤️ ${p.likes < 0 ? 'Hidden' : formatNumber(p.likes)}`)
+        el('span', '', `❤️ ${p.likes < 0 ? t('ig_likes_hidden') : formatNumber(p.likes)}`)
       );
       metrics.appendChild(el('span', '', `💬 ${formatNumber(p.comments)}`));
       if (p.views > 0) {
@@ -1611,7 +1691,7 @@
       }
       if (selectedSort === 'engagement') {
         const engEl = el('span', 'ig-tp-eng-badge', `⚡ ${formatNumber(engagementScore(p))}`);
-        engEl.title = 'Engagement score = Likes + (Comments × 3). Excludes views so photos & videos rank fairly.';
+        engEl.title = t('ig_eng_title');
         metrics.appendChild(engEl);
       }
 
@@ -1621,25 +1701,25 @@
       const capEl = el(
         'div',
         'ig-tp-caption' + (hasCaption ? '' : ' ig-tp-caption-empty'),
-        hasCaption ? p.caption.trim() : 'No caption'
+        hasCaption ? p.caption.trim() : t('ig_card_no_caption')
       );
       if (hasCaption) capEl.title = p.caption;
 
       info.append(metrics, dateEl, capEl);
 
       const actions = el('div', 'ig-tp-card-actions');
-      const copyBtn = el('button', 'ig-tp-card-btn', hasCaption ? '📋 Copy caption' : 'No caption');
+      const copyBtn = el('button', 'ig-tp-card-btn', hasCaption ? t('ig_card_copy') : t('ig_card_no_caption'));
       copyBtn.type = 'button';
       copyBtn.disabled = !hasCaption;
       copyBtn.onclick = async () => {
         const ok = await copyToClipboard(p.caption);
-        copyBtn.textContent = ok ? '✓ Copied!' : 'Copy failed';
+        copyBtn.textContent = ok ? t('ig_card_copied') : t('ig_copy_failed');
         setTimeout(() => {
-          copyBtn.textContent = '📋 Copy caption';
+          copyBtn.textContent = t('ig_card_copy');
         }, 1600);
       };
 
-      const openLink = el('a', 'ig-tp-open-link', 'Open ↗');
+      const openLink = el('a', 'ig-tp-open-link', t('ig_card_open'));
       openLink.href = p.url;
       openLink.target = '_blank';
       openLink.rel = 'noopener noreferrer';
@@ -1651,34 +1731,50 @@
 
     grid.appendChild(frag);
     bodyArea.replaceChildren(grid);
+
+    if (list.length > renderLimit) {
+      const more = el('button', 'ig-tp-btn ig-tp-show-more', t('ig_show_more', formatNumber(Math.min(RENDER_STEP, list.length - renderLimit)), formatNumber(renderLimit), formatNumber(list.length)));
+      more.type = 'button';
+      more.onclick = () => {
+        const top = bodyArea.scrollTop;
+        renderLimit += RENDER_STEP;
+        renderPosts();
+        bodyArea.scrollTop = top;
+      };
+      bodyArea.appendChild(more);
+    }
   }
 
   // ---------- Scanning Loop ----------
+  // Walks through the profile page by page. Results go into a local array first, so a failed rescan
+  // cannot wipe what you already had. Newer scans win: runId lets an old, slow scan quietly give up.
   async function startScan(username) {
     const runId = ++scanRunId;
     scannedUsername = username;
-    posts = [];
+    const scanned = []; // Replaces `posts` only once the first page arrives
+    renderLimit = RENDER_STEP;
     scanning = true;
     stopRequested = false;
 
     const total = resolveScanLimit();
-    const totalLabel = total === Infinity ? 'All posts' : formatNumber(total);
+    const totalLabel = total === Infinity ? t('ig_opt_all') : formatNumber(total);
 
-    setStatus(`Starting scan for @${username} (${totalLabel})…`, false);
+    setStatus(t('ig_status_starting', username, totalLabel), false);
     updateProgress(0, total);
     updateControlsState();
 
     // Clear start screen while first page loads
     const loadingBox = el('div', 'ig-tp-empty');
-    loadingBox.appendChild(el('h3', '', `Scanning @${username}…`));
-    loadingBox.appendChild(el('p', '', 'Fetching posts directly from Instagram in your browser.'));
+    loadingBox.appendChild(el('h3', '', t('ig_loading_title', username)));
+    loadingBox.appendChild(el('p', '', t('ig_loading_desc')));
     bodyArea.replaceChildren(loadingBox);
 
     try {
+      // Instagram sometimes repeats posts across pages; the Set keeps each one only once.
       const seen = new Set();
       let cursor = null;
 
-      while (!stopRequested && runId === scanRunId && posts.length < total) {
+      while (!stopRequested && runId === scanRunId && scanned.length < total) {
         const page = await graphqlPosts(username, cursor);
         if (runId !== scanRunId) return;
 
@@ -1686,16 +1782,17 @@
         for (const it of page.items) {
           if (it.code && !seen.has(it.code)) {
             seen.add(it.code);
-            posts.push(toPost(it));
+            scanned.push(toPost(it));
             added++;
           }
         }
 
-        updateProgress(posts.length, total);
+        posts = scanned;
+        updateProgress(scanned.length, total);
         setStatus(
           total === Infinity
-            ? `Scanning all posts… ${formatNumber(posts.length)} loaded (click Stop anytime)`
-            : `Scanning… ${formatNumber(Math.min(posts.length, total))} / ${totalLabel} posts loaded`,
+            ? t('ig_status_scanning_all', formatNumber(scanned.length))
+            : t('ig_status_scanning', formatNumber(Math.min(scanned.length, total)), totalLabel),
           false
         );
 
@@ -1706,7 +1803,7 @@
         }
         cursor = page.cursor;
 
-        if (!stopRequested && posts.length < total) {
+        if (!stopRequested && scanned.length < total) {
           await sleep(DELAY_MS);
         }
       }
@@ -1721,13 +1818,13 @@
       updateProgress(posts.length, total);
 
       if (posts.length === 0) {
-        setStatus('No posts found. The profile may have no posts or be private.', true);
+        setStatus(t('ig_status_none'), true);
       } else {
         const hiddenNote = posts.some((p) => p.likes < 0)
-          ? ' · Some posts have likes hidden by the owner'
+          ? t('ig_status_hidden_note')
           : '';
-        const stoppedNote = stopRequested ? ' (stopped early)' : '';
-        setStatus(`Done: ${formatNumber(posts.length)} posts analyzed${stoppedNote}${hiddenNote}`, false);
+        const stoppedNote = stopRequested ? t('ig_status_stopped_note') : '';
+        setStatus(t('ig_status_done', formatNumber(posts.length), stoppedNote, hiddenNote), false);
       }
 
       renderPosts();
@@ -1735,9 +1832,9 @@
       if (runId !== scanRunId) return;
       scanning = false;
       updateProgress(0, 1);
-      const msg = err && err.message ? err.message : 'Could not fetch posts.';
+      const msg = err && err.message ? err.message : t('ig_err_fetch_failed');
       setStatus(
-        `⚠️ ${msg}` + (posts.length ? ` — showing ${formatNumber(posts.length)} loaded posts.` : ''),
+        `⚠️ ${msg}` + (posts.length ? t('ig_status_kept', formatNumber(posts.length)) : ''),
         true
       );
       renderPosts();
@@ -1745,7 +1842,9 @@
   }
 
   // ---------- Panel Lifecycle ----------
+  // Closes the panel and cancels any scan in flight (bumping the run id makes it stop talking).
   function closePanel() {
+    clearTimeout(searchTimer);
     stopRequested = true;
     scanning = false;
     scanRunId++;
@@ -1758,6 +1857,7 @@
     renderLauncher();
   }
 
+  // Escape closes the export menu first, then the panel, like a polite dialog.
   function onKeyDown(e) {
     if (e.key === 'Escape') {
       if (exportMenu && exportMenu.classList.contains('ig-tp-open')) {
@@ -1768,6 +1868,7 @@
     }
   }
 
+  // Click outside the export menu to close it.
   function onDocumentClick(e) {
     if (exportMenu && exportMenu.classList.contains('ig-tp-open')) {
       const wrap = exportBtn && exportBtn.parentElement;
@@ -1777,6 +1878,7 @@
     }
   }
 
+  // Builds the whole panel: header, toolbar, status bar, body and footer, then wires up the events.
   function openPanel(username) {
     ensureStyles();
 
@@ -1799,28 +1901,28 @@
     const panel = el('section');
     panel.id = 'ig-tp-panel';
     panel.setAttribute('role', 'dialog');
-    panel.setAttribute('aria-label', `Top Posts for @${username}`);
+    panel.setAttribute('aria-label', t('ig_panel_aria', username));
 
     // --- Header ---
     const header = el('div', 'ig-tp-header');
     const titleGroup = el('div', 'ig-tp-title-group');
     titleGroup.append(
-      el('span', 'ig-tp-brand', '🔥 Top Posts'),
+      el('span', 'ig-tp-brand', t('ig_brand')),
       el('span', 'ig-tp-user-badge', '@' + username)
     );
 
     const scanControls = el('div', 'ig-tp-scan-controls');
 
     limitSelect = el('select', 'ig-tp-select');
-    limitSelect.title = 'Maximum number of posts to scan';
+    limitSelect.title = t('ig_limit_title');
     [
-      ['50', '50 posts'],
-      ['100', '100 posts'],
-      ['200', '200 posts'],
-      ['500', '500 posts'],
-      ['1000', '1,000 posts'],
-      ['custom', 'Custom…'],
-      ['all', 'All posts'],
+      ['50', t('ig_n_posts', 50)],
+      ['100', t('ig_n_posts', 100)],
+      ['200', t('ig_n_posts', 200)],
+      ['500', t('ig_n_posts', 500)],
+      ['1000', t('ig_n_posts', formatNumber(1000))],
+      ['custom', t('ig_opt_custom')],
+      ['all', t('ig_opt_all')],
     ].forEach(([val, label]) => {
       const opt = el('option', '', label);
       opt.value = val;
@@ -1833,8 +1935,8 @@
     customLimitInput.min = '1';
     customLimitInput.max = '50000';
     customLimitInput.value = String(customScanCount);
-    customLimitInput.placeholder = 'Posts';
-    customLimitInput.title = 'Enter any custom number of posts to scan';
+    customLimitInput.placeholder = t('ig_custom_ph');
+    customLimitInput.title = t('ig_custom_title');
     customLimitInput.oninput = () => {
       const n = parseInt(customLimitInput.value, 10);
       if (Number.isFinite(n) && n > 0) customScanCount = n;
@@ -1850,22 +1952,22 @@
       if (posts.length === 0 && !scanning) renderStartScreen(username);
     };
 
-    startBtn = el('button', 'ig-tp-btn ig-tp-btn-primary', posts.length ? 'Rescan' : 'Start Scan');
+    startBtn = el('button', 'ig-tp-btn ig-tp-btn-primary', posts.length ? t('ig_btn_rescan') : t('ig_btn_start'));
     startBtn.type = 'button';
     startBtn.onclick = () => startScan(username);
 
-    stopBtn = el('button', 'ig-tp-btn ig-tp-btn-danger', 'Stop');
+    stopBtn = el('button', 'ig-tp-btn ig-tp-btn-danger', t('ig_btn_stop'));
     stopBtn.type = 'button';
     stopBtn.style.display = 'none';
     stopBtn.onclick = () => {
       stopRequested = true;
-      setStatus(`Stopping… keeping ${formatNumber(posts.length)} loaded posts.`, false);
+      setStatus(t('ig_status_stopping', formatNumber(posts.length)), false);
     };
 
     const closeBtn = el('button', 'ig-tp-btn ig-tp-btn-icon', '✕');
     closeBtn.type = 'button';
-    closeBtn.title = 'Close (Esc)';
-    closeBtn.setAttribute('aria-label', 'Close panel');
+    closeBtn.title = t('ig_close_title');
+    closeBtn.setAttribute('aria-label', t('ig_close_aria'));
     closeBtn.onclick = closePanel;
 
     scanControls.append(limitSelect, customLimitInput, startBtn, stopBtn, closeBtn);
@@ -1875,14 +1977,14 @@
     const toolbar = el('div', 'ig-tp-toolbar');
 
     sortSelect = el('select', 'ig-tp-select');
-    sortSelect.title = 'Sort posts (Best Engagement = Likes + Comments × 3, excluding views so photos & videos rank fairly)';
+    sortSelect.title = t('ig_sort_title');
     [
-      ['likes', 'Sort: Most Likes'],
-      ['engagement', 'Sort: Best Engagement (Likes + Comments×3)'],
-      ['comments', 'Sort: Most Comments'],
-      ['views', 'Sort: Most Views'],
-      ['date_desc', 'Sort: Newest First'],
-      ['date_asc', 'Sort: Oldest First'],
+      ['likes', t('ig_sort_likes')],
+      ['engagement', t('ig_sort_engagement')],
+      ['comments', t('ig_sort_comments')],
+      ['views', t('ig_sort_views')],
+      ['date_desc', t('ig_sort_date_desc')],
+      ['date_asc', t('ig_sort_date_asc')],
     ].forEach(([val, label]) => {
       const opt = el('option', '', label);
       opt.value = val;
@@ -1891,19 +1993,20 @@
     sortSelect.value = selectedSort;
     sortSelect.onchange = () => {
       selectedSort = sortSelect.value;
+      renderLimit = RENDER_STEP;
       renderPosts();
     };
 
     const typeGroup = el('div', 'ig-tp-type-group');
     typeGroup.setAttribute('role', 'group');
-    typeGroup.setAttribute('aria-label', 'Filter by media type (combinable)');
-    typeGroup.title = 'Click one or more types to combine filters (e.g. Photos + Carousels)';
+    typeGroup.setAttribute('aria-label', t('ig_types_aria'));
+    typeGroup.title = t('ig_types_title');
     typePillButtons = [];
     [
-      ['all', 'All'],
-      ['Photo', 'Photos'],
-      ['Video', 'Videos'],
-      ['Carousel', 'Carousels'],
+      ['all', t('ig_pill_all')],
+      ['Photo', t('ig_pill_photos')],
+      ['Video', t('ig_pill_videos')],
+      ['Carousel', t('ig_pill_carousels')],
     ].forEach(([val, label]) => {
       const pillBtn = el('button', 'ig-tp-type-pill', label);
       pillBtn.type = 'button';
@@ -1917,41 +2020,48 @@
     const searchWrap = el('div', 'ig-tp-search-wrap');
     searchInput = el('input', 'ig-tp-input');
     searchInput.type = 'text';
-    searchInput.placeholder = 'Search captions or #hashtags…';
+    searchInput.placeholder = t('ig_search_ph');
     searchInput.value = searchQuery;
     searchInput.oninput = () => {
       searchQuery = searchInput.value;
-      renderPosts();
+      updateControlsState();
+      clearTimeout(searchTimer);
+      searchTimer = setTimeout(() => {
+        renderLimit = RENDER_STEP;
+        renderPosts();
+      }, SEARCH_DEBOUNCE_MS);
     };
     searchClearBtn = el('button', 'ig-tp-search-clear', '✕');
     searchClearBtn.type = 'button';
-    searchClearBtn.title = 'Clear search';
+    searchClearBtn.title = t('ig_search_clear');
     searchClearBtn.onclick = () => {
       searchQuery = '';
       searchInput.value = '';
       searchInput.focus();
+      clearTimeout(searchTimer);
+      renderLimit = RENDER_STEP;
       renderPosts();
     };
     searchWrap.append(searchInput, searchClearBtn);
 
-    copyAllBtn = el('button', 'ig-tp-btn', '📋 Copy Captions');
+    copyAllBtn = el('button', 'ig-tp-btn', t('ig_copy_captions'));
     copyAllBtn.type = 'button';
-    copyAllBtn.title = 'Copy captions of currently shown posts';
+    copyAllBtn.title = t('ig_copyall_title_none');
     copyAllBtn.onclick = () => {
       const list = getFilteredSortedPosts();
-      copyCaptionsList(list, copyAllBtn, '📋 Copy Captions');
+      copyCaptionsList(list, copyAllBtn, t('ig_copy_captions'));
     };
 
     // Export Popover with Custom Top # + Live Hover Explanations
     const exportWrap = el('div', 'ig-tp-export-wrap');
-    exportBtn = el('button', 'ig-tp-btn', '⬇ Export ▾');
+    exportBtn = el('button', 'ig-tp-btn', t('ig_export_btn'));
     exportBtn.type = 'button';
-    exportBtn.title = 'Choose how many top posts to download or copy (CSV, JSON, or captions)';
+    exportBtn.title = t('ig_export_title');
 
     exportMenu = el('div', 'ig-tp-export-menu');
 
     const menuHead = el('div', 'ig-tp-menu-head');
-    menuHead.appendChild(el('div', 'ig-tp-menu-label', 'Include in export'));
+    menuHead.appendChild(el('div', 'ig-tp-menu-label', t('ig_export_include')));
     exportCountBadge = el('span', 'ig-tp-menu-count', '');
     menuHead.appendChild(exportCountBadge);
     exportMenu.appendChild(menuHead);
@@ -1959,11 +2069,11 @@
     const scopeRow = el('div', 'ig-tp-scope-row');
     scopeButtons = [];
     [
-      ['5', 'Top 5'],
-      ['10', 'Top 10'],
-      ['25', 'Top 25'],
-      ['50', 'Top 50'],
-      ['all', 'All'],
+      ['5', t('ig_scope_top_btn', 5)],
+      ['10', t('ig_scope_top_btn', 10)],
+      ['25', t('ig_scope_top_btn', 25)],
+      ['50', t('ig_scope_top_btn', 50)],
+      ['all', t('ig_pill_all')],
     ].forEach(([val, label]) => {
       const sb = el('button', 'ig-tp-scope-btn', label);
       sb.type = 'button';
@@ -1978,14 +2088,14 @@
     exportMenu.appendChild(scopeRow);
 
     const customScopeRow = el('div', 'ig-tp-scope-custom');
-    customScopeRow.appendChild(el('span', '', 'Or custom Top:'));
+    customScopeRow.appendChild(el('span', '', t('ig_export_custom_label')));
     exportCustomInput = el('input');
     exportCustomInput.type = 'number';
     exportCustomInput.min = '1';
     exportCustomInput.max = '50000';
     exportCustomInput.value = String(customExportCount);
-    exportCustomInput.placeholder = 'e.g. 15';
-    exportCustomInput.title = 'Type any number (e.g. 3, 15, 75) to export that many top posts';
+    exportCustomInput.placeholder = t('ig_export_custom_ph');
+    exportCustomInput.title = t('ig_export_custom_title');
     exportCustomInput.onfocus = () => {
       exportScope = 'custom';
       updateExportMenuUI();
@@ -1998,7 +2108,7 @@
         updateExportMenuUI();
       }
     };
-    customScopeRow.append(exportCustomInput, el('span', '', 'posts'));
+    customScopeRow.append(exportCustomInput, el('span', '', t('ig_export_custom_unit')));
     exportMenu.appendChild(customScopeRow);
 
     const menuActions = el('div', 'ig-tp-menu-actions');
@@ -2023,12 +2133,12 @@
     };
 
     menuActions.append(
-      makeMenuItem('csv', '📊 Download CSV', 'Excel / Sheets', () => runExport('csv')),
-      makeMenuItem('json', '🧾 Download JSON', 'Structured data', () => runExport('json')),
-      makeMenuItem('txt', '📝 Download Captions', '.txt file', () => runExport('txt')),
-      makeMenuItem('copy', '📋 Copy Selected Captions', 'Clipboard', () => {
+      makeMenuItem('csv', t('ig_menu_csv'), t('ig_menu_csv_hint'), () => runExport('csv')),
+      makeMenuItem('json', t('ig_menu_json'), t('ig_menu_json_hint'), () => runExport('json')),
+      makeMenuItem('txt', t('ig_menu_txt'), t('ig_menu_txt_hint'), () => runExport('txt')),
+      makeMenuItem('copy', t('ig_menu_copy'), t('ig_menu_copy_hint'), () => {
         const slice = getScopedPosts(getFilteredSortedPosts());
-        copyCaptionsList(slice, exportBtn, '⬇ Export ▾');
+        copyCaptionsList(slice, exportBtn, t('ig_export_btn'));
         closeExportMenu();
       })
     );
@@ -2063,8 +2173,8 @@
       'span',
       '',
       posts.length
-        ? `Ready: ${formatNumber(posts.length)} posts loaded for @${username}.`
-        : 'Ready to scan. Nothing is sent to external servers.'
+        ? t('ig_status_ready_n', formatNumber(posts.length), username)
+        : t('ig_status_ready')
     );
     countTextEl = el('span', '');
     statusBar.append(statusTextEl, countTextEl);
@@ -2085,7 +2195,9 @@
     document.addEventListener('click', onDocumentClick);
   }
 
-
+  // Instagram never reloads the page when you click around, so we poll the URL twice a second and
+  // update the launcher. Not elegant, but hard to break.
+  // Lets the toolkit's toolbar button open the panel: it asks, we answer whether a profile is open.
   function registerToolbarListener() {
     const api = typeof chrome !== 'undefined' ? chrome : (typeof browser !== 'undefined' ? browser : null);
     if (!api || !api.runtime || !api.runtime.onMessage) return;
@@ -2095,7 +2207,7 @@
       if (!username) {
         sendResponse({
           opened: false,
-          reason: 'Open any Instagram profile page (instagram.com/username) first.',
+          reason: t('ig_toolbar_no_profile'),
         });
         return false;
       }
@@ -2116,8 +2228,11 @@
     renderLauncher();
   }
 
+  // Listeners catch fast navigation; the interval below catches anything sneakier.
   window.addEventListener('popstate', syncRoute);
   window.addEventListener('hashchange', syncRoute);
   setInterval(syncRoute, 500);
   syncRoute();
+
+  // If you read this far, congratulations: you have now seen all of it, and the code has not seen you.
 })();

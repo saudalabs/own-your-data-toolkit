@@ -1,18 +1,57 @@
 (() => {
+  // Everything lives in one function scope, so X's own scripts never see our variables
+  // and we never trip over theirs. It is the polite way to be a guest on someone else's page.
   'use strict';
 
+  // Injected twice? Then the second copy leaves quietly. Two exporters would just argue.
   if (window.__X_BOOKMARKS_EXPORTER_LOADED__) return;
   window.__X_BOOKMARKS_EXPORTER_LOADED__ = true;
 
+  // The tip jar. It opens in a new tab and never follows you around.
   const KOFI_URL = 'https://ko-fi.com/saudalabs';
+  // localStorage keys. The bookmark cache gets the account handle appended, so two accounts
+  // on the same browser do not end up sharing a shelf.
   const STORAGE_KEYS = {
     btnHidden: 'x_bm_btn_hidden',
     kofiDismissed: 'x_bm_kofi_dismissed',
     cache: 'x_bm_local_cache_v1',
   };
 
+  // Poor man's pause button for the scroll loop.
   const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
+  // Firefox calls it browser, Chromium calls it chrome. Same i18n, different coat.
+  const i18nApi = (typeof browser !== 'undefined' && browser.i18n)
+    ? browser.i18n
+    : (typeof chrome !== 'undefined' && chrome.i18n ? chrome.i18n : null);
+
+  // Translated text for the browser's language; a missing key shows up as itself
+  function t(key, ...values) {
+    let msg = '';
+    try {
+      msg = i18nApi ? i18nApi.getMessage(key, values.map(String)) : '';
+    } catch (_) {}
+    return msg || key;
+  }
+
+  // Browser language, used for dates and big numbers so they look familiar to the reader.
+  function uiLang() {
+    try {
+      return (i18nApi && i18nApi.getUILanguage()) || navigator.language || 'en-US';
+    } catch (_) {
+      return 'en-US';
+    }
+  }
+
+  // Media kinds stay English in the data (filters, CSV, JSON); only the labels on screen are translated.
+  const MEDIA_LABEL_KEYS = { Photo: 'x_mediaPhoto', Video: 'x_mediaVideo', Link: 'x_mediaLink', Text: 'x_mediaText' };
+  const FILTER_LABEL_KEYS = { All: 'x_filterAll', Photo: 'x_filterPhotos', Video: 'x_filterVideos', Link: 'x_filterLinks', Text: 'x_filterText' };
+
+  function mediaLabel(kind) {
+    return MEDIA_LABEL_KEYS[kind] ? t(MEDIA_LABEL_KEYS[kind]) : kind;
+  }
+
+  // Tiny on/off preferences kept in localStorage. Private browsing may refuse; we shrug and carry on.
   function readPref(key) {
     try { return localStorage.getItem(key) === '1'; } catch (_) { return false; }
   }
@@ -24,6 +63,7 @@
     } catch (_) {}
   }
 
+  // Lowercase and strip accents, so searching "cafe" also finds "café" (and nobody has to care).
   function normalizeSearch(str) {
     return (str || '')
       .toLowerCase()
@@ -31,9 +71,39 @@
       .replace(/[\u0300-\u036f]/g, '');
   }
 
+  // The cache is kept per account: x_bm_local_cache_v1:<handle>
+  // Which account the cache belongs to. Unknown until X's side menu has shown up.
+  let cacheHandle = null;
+
+  // Storage key for the current account, or null while we do not know who is logged in.
+  function cacheKey() {
+    return cacheHandle ? `${STORAGE_KEYS.cache}:${cacheHandle}` : null;
+  }
+
+  // Handle of the logged-in account, read from the profile link in X's side navigation
+  // X shows the profile link in its side navigation; its href is the logged-in handle.
+  function detectAccountHandle() {
+    const a = document.querySelector('a[data-testid="AppTabBar_Profile_Link"]');
+    const m = a && (a.getAttribute('href') || '').match(/^\/([A-Za-z0-9_]+)\/?$/);
+    return m ? m[1].toLowerCase() : null;
+  }
+
+  // Reads this account's cache. The first account detected also inherits the old shared cache,
+  // which is then deleted, so nothing saved before the per-account change is lost.
   function loadCachedBookmarks() {
+    const key = cacheKey();
+    if (!key) return [];
     try {
-      const raw = localStorage.getItem(STORAGE_KEYS.cache);
+      let raw = localStorage.getItem(key);
+      if (!raw) {
+        // The old global cache goes to the first account detected, then it is deleted
+        const legacy = localStorage.getItem(STORAGE_KEYS.cache);
+        if (legacy) {
+          localStorage.setItem(key, legacy);
+          localStorage.removeItem(STORAGE_KEYS.cache);
+          raw = legacy;
+        }
+      }
       if (!raw) return [];
       const parsed = JSON.parse(raw);
       if (!Array.isArray(parsed)) return [];
@@ -47,15 +117,23 @@
     }
   }
 
+  // Returns true only when the whole list was stored
   function saveCachedBookmarks(list) {
+    const key = cacheKey();
+    if (!key) return false;
     try {
       const slim = list.slice(0, 5000).map(({ searchText, ...rest }) => rest);
-      localStorage.setItem(STORAGE_KEYS.cache, JSON.stringify(slim));
-    } catch (_) {}
+      localStorage.setItem(key, JSON.stringify(slim));
+      return list.length <= 5000;
+    } catch (_) {
+      return false;
+    }
   }
 
+  // Forgets the cache of the current account only.
   function clearCachedBookmarks() {
-    try { localStorage.removeItem(STORAGE_KEYS.cache); } catch (_) {}
+    const key = cacheKey();
+    try { if (key) localStorage.removeItem(key); } catch (_) {}
   }
 
   // Supports both classic /i/bookmarks AND X's unified /i/history (Saved Items / Bookmarks / Likes)
@@ -63,18 +141,33 @@
     return /^\/i\/(bookmarks|history)(\/|$)/i.test(location.pathname);
   }
 
+  // Thousands separators for the Markdown export and the cards.
   function formatNumber(n) {
     return (Number(n) || 0).toLocaleString('en-US');
   }
 
+  // Turns the counters X prints ("1.2K", "2,3 mil", "1,2 mi", "1.234") back into plain numbers.
+  // English and Brazilian Portuguese write them differently, so both are handled here.
   function parseCompactCount(str) {
     if (!str) return 0;
     const raw = String(str).trim().replace(/\u00a0/g, ' ').toUpperCase();
     // Handle Portuguese "1 mil" / "2,3 mil" as well as English "1.2K" / "3M"
-    const milMatch = raw.match(/([\d.,]+)\s*MIL/);
+    const milMatch = raw.match(/([\d.,]+)\s*MIL(?!H)/);
     if (milMatch) {
       const v = parseFloat(milMatch[1].replace(/\./g, '').replace(',', '.'));
       return Number.isNaN(v) ? 0 : Math.round(v * 1000);
+    }
+    // pt-BR "mi" / "milhões" (million) and "bi" / "bilhões" (billion)
+    const bigMatch = raw.match(/([\d.,]+)\s*(MILH(?:ÃO|ÕES)|BILH(?:ÃO|ÕES)|MIO|MI|BI)(?![A-Z])/);
+    if (bigMatch) {
+      const v = parseFloat(bigMatch[1].replace(/\./g, '').replace(',', '.'));
+      const mult = /^B/.test(bigMatch[2]) ? 1e9 : 1e6;
+      return Number.isNaN(v) ? 0 : Math.round(v * mult);
+    }
+    // pt-BR thousands separator: "1.234" or "1,234" with no K/M/B suffix is a whole number
+    const thousands = raw.match(/^(\d{1,3}(?:[.,]\d{3})+)(?![\d.,])\s*([A-Z]*)/);
+    if (thousands && !/^[KMB]$/.test(thousands[2])) {
+      return parseInt(thousands[1].replace(/[.,]/g, ''), 10);
     }
     const m = raw.replace(/,/g, '').match(/([\d.]+)\s*([KMB])?/);
     if (!m) return 0;
@@ -86,13 +179,15 @@
     return Math.round(val);
   }
 
+  // Human date for the cards, in the browser's language.
   function formatDate(ts) {
     if (!ts) return '';
     const d = new Date(ts);
     if (Number.isNaN(d.getTime())) return '';
-    return d.toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
+    return d.toLocaleDateString(uiLang(), { month: 'short', day: 'numeric', year: 'numeric' });
   }
 
+  // YYYY-MM-DD for exports: boring, sortable and understood everywhere.
   function formatIsoDate(ts) {
     if (!ts) return '';
     const d = new Date(ts);
@@ -100,6 +195,13 @@
     return d.toISOString().slice(0, 10);
   }
 
+  // Stops spreadsheets from running post text or names that start with = + - @ as formulas
+  function csvText(value) {
+    const str = String(value ?? '');
+    return /^[=+\-@\t\r]/.test(str) ? "'" + str : str;
+  }
+
+  // Quotes a cell only when it has to (commas, quotes, line breaks).
   function csvCell(value) {
     const str = String(value ?? '');
     if (/[",\r\n]/.test(str)) {
@@ -108,6 +210,7 @@
     return str;
   }
 
+  // Modern clipboard first; if the page refuses, the old hidden-textarea trick still works.
   async function copyToClipboard(text) {
     try {
       if (navigator.clipboard && navigator.clipboard.writeText) {
@@ -132,6 +235,7 @@
     }
   }
 
+  // Saves text as a file without a server: a temporary link, one click, then clean up.
   function downloadBlob(filename, contentStr, mimeType) {
     const blob = new Blob([contentStr], { type: mimeType });
     const url = URL.createObjectURL(blob);
@@ -144,6 +248,7 @@
     setTimeout(() => URL.revokeObjectURL(url), 1500);
   }
 
+  // Shorthand for making an element. textContent only, never innerHTML, so tweet text cannot sneak in markup.
   function el(tag, className, text) {
     const node = document.createElement(tag);
     if (className) node.className = className;
@@ -151,7 +256,20 @@
     return node;
   }
 
+  // Text of a node, keeping emoji (X draws them as <img alt="...">)
+  function nodeText(node) {
+    if (node.nodeType === 3) return node.data;
+    if (node.nodeType !== 1) return '';
+    if (node.tagName === 'IMG') return node.getAttribute('alt') || '';
+    let out = '';
+    node.childNodes.forEach((c) => { out += nodeText(c); });
+    return out;
+  }
+
   // ---------- Resilient Live DOM Tweet Collector ----------
+  // Reads the posts currently on screen. X recycles its list while you scroll, so this runs often
+  // and skips ids it already knows. Selectors lean on data-testid, which changes less than class names
+  // (less, not never: if X redesigns, this is the first place to look).
   function parseVisibleTweetsFromDom(existingMap, nextOrderRef) {
     const articles = document.querySelectorAll('article[data-testid="tweet"], article[role="article"]');
     let added = 0;
@@ -182,13 +300,13 @@
       let authorName = handleRaw;
       if (userNameBlock) {
         const nameSpans = Array.from(userNameBlock.querySelectorAll('span'))
-          .map((s) => (s.textContent || '').trim())
+          .map((s) => nodeText(s).trim())
           .filter((t) => t && !t.startsWith('@') && t !== '·');
         if (nameSpans.length > 0) authorName = nameSpans[0];
       }
 
       const textEl = art.querySelector('[data-testid="tweetText"]');
-      const text = textEl ? textEl.textContent.trim() : '';
+      const text = textEl ? nodeText(textEl).trim() : '';
 
       const iso = timeEl ? timeEl.getAttribute('datetime') : '';
       const ts = iso ? Date.parse(iso) || 0 : 0;
@@ -200,7 +318,8 @@
       const links = [];
       if (textEl) {
         textEl.querySelectorAll('a[href^="http"]').forEach((a) => {
-          const val = (a.textContent && /^https?:\/\//i.test(a.textContent.trim())) ? a.textContent.trim() : a.href;
+          const shown = (a.textContent || '').trim();
+          const val = (/^https?:\/\//i.test(shown) && !shown.includes('…')) ? shown : a.href;
           if (val && !links.includes(val)) links.push(val);
         });
       }
@@ -260,6 +379,7 @@
   }
 
   // ---------- Exporters (CSV / JSON / Markdown) ----------
+  // The BOM at the front makes Excel read the file as UTF-8 instead of turning accents into confetti.
   function buildCsv(items) {
     const header = ['Order', 'Date', 'Author', 'Handle', 'Media', 'Likes', 'Reposts', 'Replies', 'Views', 'Text', 'Links', 'URL'];
     const rows = [header.join(',')];
@@ -267,14 +387,14 @@
       rows.push([
         b.order + 1,
         formatIsoDate(b.ts),
-        b.authorName,
+        csvText(b.authorName),
         b.handle,
         b.mediaType,
         b.likes,
         b.reposts,
         b.replies,
         b.views,
-        b.text,
+        csvText(b.text),
         (b.links || []).join(' | '),
         b.url,
       ].map(csvCell).join(','));
@@ -282,6 +402,7 @@
     return '\uFEFF' + rows.join('\r\n') + '\r\n';
   }
 
+  // Every field except the search helper, plus a readable date.
   function buildJson(items) {
     const clean = items.map(({ searchText, ...rest }) => ({
       ...rest,
@@ -290,6 +411,7 @@
     return JSON.stringify(clean, null, 2);
   }
 
+  // Notes-friendly export. The headings stay in English on purpose so files look the same for everyone.
   function buildMarkdown(items) {
     const lines = [
       '# X (Twitter) Bookmarks Export',
@@ -319,6 +441,7 @@
   }
 
   // ---------- Scoped Styles ----------
+  // All CSS lives here, prefixed x-bm- so it cannot touch X's own styling (and vice versa).
   const STYLES = `
     /* Native header button inside X History / Bookmarks bar */
     .x-bm-header-btn {
@@ -776,6 +899,7 @@
     .x-bm-footer-mini a:hover { text-decoration: underline; }
   `;
 
+  // Adds the stylesheet once.
   function injectStyles() {
     if (document.getElementById('x-bm-styles')) return;
     const style = document.createElement('style');
@@ -785,15 +909,15 @@
   }
 
   // ---------- App State ----------
-  let bookmarks = loadCachedBookmarks();
+  // The whole collection, in memory. The cache on disk is only a copy.
+  let bookmarks = [];
   let searchQuery = '';
   let mediaFilter = 'All';
   let sortBy = 'order';
+  // True while auto-scroll is running; several buttons politely step aside.
   let isSyncing = false;
   let stopRequested = false;
-  let statusMessage = bookmarks.length
-    ? `Loaded ${bookmarks.length} saved posts from local cache.`
-    : 'Click "Auto-Scroll & Collect" to capture all your bookmarks locally.';
+  let statusMessage = t('x_statusHint');
   let btnHidden = readPref(STORAGE_KEYS.btnHidden);
   let kofiDismissed = readPref(STORAGE_KEYS.kofiDismissed);
   let renderLimit = 100;
@@ -822,6 +946,23 @@
   let bodyArea = null;
   let footerArea = null;
 
+  // Loads the cache of the logged-in account; reloads it if the account changes
+  // Loads the cache of whoever is logged in, and swaps it if they switch accounts.
+  // Anything harvested before we knew the account is kept and merged in.
+  function refreshCacheOwner() {
+    const handle = detectAccountHandle();
+    if (!handle || handle === cacheHandle) return;
+    const memory = cacheHandle ? [] : bookmarks;
+    cacheHandle = handle;
+    const stored = loadCachedBookmarks();
+    const ids = new Set(stored.map((b) => b.id));
+    bookmarks = stored.concat(memory.filter((b) => !ids.has(b.id))).map((b, i) => ({ ...b, order: i }));
+    if (bookmarks.length && !isSyncing) {
+      statusMessage = t('x_statusLoaded', bookmarks.length);
+    }
+  }
+
+  // Quietly grabs what is on screen right now. Only does anything on the bookmarks page.
   function harvestVisibleNow(silent = false) {
     if (!isBookmarksRoute()) return 0;
     const map = new Map(bookmarks.map((b) => [b.id, b]));
@@ -831,54 +972,56 @@
       bookmarks = Array.from(map.values()).sort((a, b) => a.order - b.order);
       saveCachedBookmarks(bookmarks);
       if (!silent) {
-        statusMessage = `Captured ${added} new post${added === 1 ? '' : 's'} (${bookmarks.length} total saved locally).`;
+        statusMessage = t(added === 1 ? 'x_statusCapturedOne' : 'x_statusCapturedMany', added, bookmarks.length);
       }
     }
     return added;
   }
 
+  // Text for the explanation bar: it changes with whichever button the mouse is hovering.
   function getExportHelpInfo(kind) {
     const filtered = getFilteredAndSorted();
     const count = filtered.length;
-    const postWord = count === 1 ? 'bookmark' : 'bookmarks';
+    const postWord = count === 1 ? t('x_bookmarkOne') : t('x_bookmarkMany');
 
     if (kind === 'csv') {
       return {
-        title: `Spreadsheet (.csv) — ${count} ${postWord}`,
-        body: `Opens directly in Excel or Google Sheets. Includes ${count} matching ${postWord} with columns: Order, Date, Author, @Handle, Media Type, Likes, Reposts, Replies, Views, Full Text, Expanded Links, and Direct Post URL.`,
+        title: t('x_helpCsvTitle', count, postWord),
+        body: t('x_helpCsvBody', count, postWord),
       };
     }
     if (kind === 'json') {
       return {
-        title: `Structured JSON (.json) — ${count} ${postWord}`,
-        body: `Best for full backups, scripts, or importing into other tools. Saves every field (author, date, metrics, full text, thumbnails, links, and direct URL) for ${count} matching ${postWord}.`,
+        title: t('x_helpJsonTitle', count, postWord),
+        body: t('x_helpJsonBody', count, postWord),
       };
     }
     if (kind === 'md') {
       return {
-        title: `Markdown (.md) — ${count} ${postWord}`,
-        body: `Ready for Obsidian or Notion. Formats each of the ${count} matching ${postWord} with author heading, date, full post text, engagement stats, and clickable links.`,
+        title: t('x_helpMdTitle', count, postWord),
+        body: t('x_helpMdBody', count, postWord),
       };
     }
     if (kind === 'collect') {
-      const targetTxt = collectTargetCount > 0 ? `the latest ${collectTargetCount} bookmarks` : 'all your bookmarks';
+      const targetTxt = collectTargetCount > 0 ? t('x_helpTargetLatest', collectTargetCount) : t('x_helpTargetAll');
       return {
-        title: `Auto-Scroll & Collect (${collectTargetCount > 0 ? `Latest ${collectTargetCount}` : 'All'})`,
-        body: `Minimizes this window into a slim bottom bar, smoothly scrolls X to capture ${targetTxt} natively, and reopens automatically when done. Leave "Max" empty to collect everything.`,
+        title: collectTargetCount > 0 ? t('x_helpCollectTitleLatest', collectTargetCount) : t('x_helpCollectTitleAll'),
+        body: t('x_helpCollectBody', targetTxt),
       };
     }
     if (kind === 'visible') {
       return {
-        title: 'Capture Visible Posts',
-        body: 'Instantly grabs all posts currently rendered on the page without scrolling — handy if you already scrolled manually.',
+        title: t('x_helpVisibleTitle'),
+        body: t('x_helpVisibleBody'),
       };
     }
     return {
-      title: count ? `Ready to export ${count} matching ${postWord}` : 'Collect your bookmarks to start searching & exporting',
-      body: 'Hover over Auto-Scroll, CSV, JSON, or Markdown above to see what each option does and which fields are included.',
+      title: count ? t('x_helpReadyTitle', count, postWord) : t('x_helpStartTitle'),
+      body: t('x_helpDefaultBody'),
     };
   }
 
+  // Pushes the current help text into the bar.
   function updateExportHelpUI() {
     if (!helpTitleEl || !helpBodyEl) return;
     const info = getExportHelpInfo(hoveredExportKind);
@@ -886,6 +1029,7 @@
     helpBodyEl.textContent = info.body;
   }
 
+  // The floating button, in its normal or tucked-away form.
   function renderLauncher() {
     if (!launcher) return;
     launcher.replaceChildren();
@@ -894,7 +1038,7 @@
     if (btnHidden) {
       const tab = el('button', 'x-bm-tab-btn', 'BM');
       tab.type = 'button';
-      tab.title = 'Open Bookmarks Search & Export';
+      tab.title = t('x_openTitle');
       tab.onclick = () => {
         btnHidden = false;
         writePref(STORAGE_KEYS.btnHidden, false);
@@ -906,13 +1050,14 @@
     }
 
     const pill = el('div', 'x-bm-pill');
-    const openBtn = el('button', 'x-bm-open-btn', 'Export Bookmarks');
+    const openBtn = el('button', 'x-bm-open-btn', t('x_exportBookmarks'));
     openBtn.type = 'button';
     openBtn.onclick = () => openModal();
 
     const hideBtn = el('button', 'x-bm-hide-btn', '×');
     hideBtn.type = 'button';
-    hideBtn.title = 'Collapse button to side edge';
+    hideBtn.title = t('x_collapseTitle');
+    hideBtn.setAttribute('aria-label', t('x_collapseTitle'));
     hideBtn.onclick = (e) => {
       e.stopPropagation();
       btnHidden = true;
@@ -924,6 +1069,7 @@
     launcher.appendChild(pill);
   }
 
+  // Ko-fi card the first time; after it is dismissed, a single discreet line.
   function renderFooter() {
     if (!footerArea) return;
     footerArea.replaceChildren();
@@ -931,19 +1077,20 @@
     if (!kofiDismissed) {
       const card = el('div', 'x-bm-kofi-card');
       const textBox = el('div', 'x-bm-kofi-text');
-      textBox.appendChild(el('span', 'x-bm-kofi-title', '☕ 100% free, open & private — built by an indie maker (SaudaLabs)'));
+      textBox.appendChild(el('span', 'x-bm-kofi-title', t('x_kofiTitle')));
       textBox.appendChild(
-        el('span', '', 'Saved you time, or want a feature / custom tweak? Say hi or support development on Ko-fi.')
+        el('span', '', t('x_kofiText'))
       );
       const actions = el('div', 'x-bm-kofi-actions');
-      const link = el('a', 'x-bm-kofi-link', '☕ Support or Request on Ko-fi ↗');
+      const link = el('a', 'x-bm-kofi-link', t('x_kofiSupport'));
       link.href = KOFI_URL;
       link.target = '_blank';
       link.rel = 'noopener noreferrer';
 
       const dismiss = el('button', 'x-bm-kofi-dismiss', '✕');
       dismiss.type = 'button';
-      dismiss.title = 'Dismiss support card';
+      dismiss.title = t('x_kofiDismiss');
+      dismiss.setAttribute('aria-label', t('x_kofiDismiss'));
       dismiss.onclick = () => {
         kofiDismissed = true;
         writePref(STORAGE_KEYS.kofiDismissed, true);
@@ -955,8 +1102,8 @@
       footerArea.appendChild(card);
     } else {
       const mini = el('div', 'x-bm-footer-mini');
-      mini.appendChild(el('span', '', '100% local in your browser · Zero data collected'));
-      const supportLink = el('a', '', '☕ Support or request features on Ko-fi ↗');
+      mini.appendChild(el('span', '', t('x_localNote')));
+      const supportLink = el('a', '', t('x_kofiSupportMini'));
       supportLink.href = KOFI_URL;
       supportLink.target = '_blank';
       supportLink.rel = 'noopener noreferrer';
@@ -965,6 +1112,7 @@
     }
   }
 
+  // Applies the media filter, the search words (all must match) and the chosen sort.
   function getFilteredAndSorted() {
     const q = normalizeSearch(searchQuery.trim());
     let list = bookmarks;
@@ -987,6 +1135,7 @@
     return sorted;
   }
 
+  // Enables or disables buttons and refreshes the status line.
   function updateControlsState() {
     const filtered = getFilteredAndSorted();
     collectBtn.disabled = isSyncing || !isBookmarksRoute();
@@ -996,10 +1145,12 @@
     csvBtn.disabled = noExport;
     jsonBtn.disabled = noExport;
     mdBtn.disabled = noExport;
-    statusEl.textContent = statusMessage + (bookmarks.length ? ` · Showing ${filtered.length} of ${bookmarks.length}` : '');
+    statusEl.textContent = statusMessage + (bookmarks.length ? t('x_showing', filtered.length, bookmarks.length) : '');
     updateExportHelpUI();
   }
 
+  // Draws the cards. Only the first batch is rendered; the rest waits behind "Show more",
+  // because thousands of DOM nodes make any browser sigh.
   function renderList() {
     if (!bodyArea) return;
     bodyArea.replaceChildren();
@@ -1008,12 +1159,12 @@
     const filtered = getFilteredAndSorted();
     if (!bookmarks.length) {
       bodyArea.appendChild(
-        el('div', 'x-bm-empty', 'No bookmarks captured yet. Click "Auto-Scroll & Collect All" to gather your entire saved list automatically, or scroll the page manually.')
+        el('div', 'x-bm-empty', t('x_emptyNone'))
       );
       return;
     }
     if (!filtered.length) {
-      bodyArea.appendChild(el('div', 'x-bm-empty', 'No bookmarks match your current search or filter.'));
+      bodyArea.appendChild(el('div', 'x-bm-empty', t('x_emptyNoMatch')));
       return;
     }
 
@@ -1037,9 +1188,9 @@
       const who = el('div');
       who.appendChild(el('span', 'x-bm-author', b.authorName));
       who.appendChild(el('span', 'x-bm-handle', `${b.handle}${b.ts ? ' · ' + formatDate(b.ts) : ''}`));
-      head.append(who, el('span', 'x-bm-badge', b.mediaType));
+      head.append(who, el('span', 'x-bm-badge', mediaLabel(b.mediaType)));
 
-      const textEl = el('div', 'x-bm-text', b.text || '(No text — media/link post)');
+      const textEl = el('div', 'x-bm-text', b.text || t('x_noText'));
 
       const foot = el('div', 'x-bm-card-foot');
       const stats = el(
@@ -1049,23 +1200,23 @@
       );
 
       const actions = el('div', 'x-bm-card-actions');
-      const copyTxtBtn = el('button', 'x-bm-mini-btn', 'Copy Text');
+      const copyTxtBtn = el('button', 'x-bm-mini-btn', t('x_copyText'));
       copyTxtBtn.type = 'button';
       copyTxtBtn.onclick = async () => {
         const ok = await copyToClipboard(b.text || b.url);
-        copyTxtBtn.textContent = ok ? 'Copied!' : 'Failed';
-        setTimeout(() => { copyTxtBtn.textContent = 'Copy Text'; }, 1200);
+        copyTxtBtn.textContent = ok ? t('x_copied') : t('x_failed');
+        setTimeout(() => { copyTxtBtn.textContent = t('x_copyText'); }, 1200);
       };
 
-      const copyLinkBtn = el('button', 'x-bm-mini-btn', 'Copy Link');
+      const copyLinkBtn = el('button', 'x-bm-mini-btn', t('x_copyLink'));
       copyLinkBtn.type = 'button';
       copyLinkBtn.onclick = async () => {
         const ok = await copyToClipboard(b.url);
-        copyLinkBtn.textContent = ok ? 'Copied!' : 'Failed';
-        setTimeout(() => { copyLinkBtn.textContent = 'Copy Link'; }, 1200);
+        copyLinkBtn.textContent = ok ? t('x_copied') : t('x_failed');
+        setTimeout(() => { copyLinkBtn.textContent = t('x_copyLink'); }, 1200);
       };
 
-      const openLink = el('a', 'x-bm-mini-btn', 'Open ↗');
+      const openLink = el('a', 'x-bm-mini-btn', t('x_open'));
       openLink.href = b.url;
       openLink.target = '_blank';
       openLink.rel = 'noopener noreferrer';
@@ -1083,7 +1234,7 @@
     if (filtered.length > renderLimit) {
       const moreWrap = el('div', 'x-bm-empty');
       moreWrap.style.padding = '14px';
-      const moreBtn = el('button', 'x-bm-btn', `Show more (${filtered.length - renderLimit} remaining)`);
+      const moreBtn = el('button', 'x-bm-btn', t('x_showMore', filtered.length - renderLimit));
       moreBtn.type = 'button';
       moreBtn.onclick = () => {
         renderLimit += 100;
@@ -1094,18 +1245,23 @@
     }
   }
 
+  // The slim progress bar at the bottom of the page while auto-scroll works.
   function ensureLiveBar() {
     if (liveBar) return;
     liveBar = el('div');
     liveBar.id = 'x-bm-livebar';
-    liveBarText = el('span', '', 'Collecting bookmarks...');
-    const stopBtn = el('button', 'x-bm-live-stop', 'Stop & View Results');
+    liveBarText = el('span', '', t('x_liveCollecting'));
+    const stopBtn = el('button', 'x-bm-live-stop', t('x_liveStop'));
     stopBtn.type = 'button';
     stopBtn.onclick = () => { stopRequested = true; };
     liveBar.append(el('span', 'x-bm-live-dot'), liveBarText, stopBtn);
     document.body.appendChild(liveBar);
   }
 
+  // The main trick: scroll X by itself and collect posts as they appear.
+  // It starts at the top, stops on its own after several rounds with nothing new, when the requested
+  // number is reached, when you press Stop, or when you leave the bookmarks page (so it never
+  // harvests the Home timeline by accident).
   async function runAutoScrollCollect() {
     if (isSyncing || !isBookmarksRoute()) return;
     isSyncing = true;
@@ -1116,43 +1272,64 @@
     ensureLiveBar();
     liveBar.classList.add('x-bm-active');
 
-    const map = new Map(bookmarks.map((b) => [b.id, b]));
-    const nextOrderRef = { value: bookmarks.length };
-    const startCount = bookmarks.length;
+    refreshCacheOwner();
+    // "Latest N" starts from the top and counts only this run; "All" keeps adding to the cache
     const goal = collectTargetCount > 0 ? collectTargetCount : 0;
+    const cached = bookmarks.slice();
+    const map = goal > 0 ? new Map() : new Map(bookmarks.map((b) => [b.id, b]));
+    const nextOrderRef = { value: goal > 0 ? 0 : bookmarks.length };
     let idleRounds = 0;
+    let rounds = 0;
+    let leftPage = false;
+    let cacheOk = true;
+
+    const mergeRun = () => {
+      const run = Array.from(map.values()).sort((a, b) => a.order - b.order);
+      if (goal > 0) {
+        const ids = new Set(run.map((b) => b.id));
+        bookmarks = run.concat(cached.filter((b) => !ids.has(b.id))).map((b, i) => ({ ...b, order: i }));
+      } else {
+        bookmarks = run;
+      }
+    };
 
     try {
-      while (!stopRequested && idleRounds < 6) {
+      window.scrollTo(0, 0);
+      await sleep(1000);
+      while (!stopRequested && idleRounds < 8) {
+        if (!isBookmarksRoute()) { leftPage = true; break; }
         const added = parseVisibleTweetsFromDom(map, nextOrderRef);
         if (added > 0) {
-          idleRounds = 0;
-          bookmarks = Array.from(map.values()).sort((a, b) => a.order - b.order);
-          saveCachedBookmarks(bookmarks);
-        } else {
-          idleRounds++;
+          mergeRun();
+          if (rounds % 10 === 0) cacheOk = saveCachedBookmarks(bookmarks) && cacheOk;
         }
-        const collectedThisRun = bookmarks.length - startCount;
+        rounds++;
+        const collected = goal > 0 ? map.size : bookmarks.length;
         liveBarText.textContent = goal > 0
-          ? `Collecting latest ${goal}… ${Math.min(bookmarks.length, goal)} / ${goal} posts`
-          : `Auto-scrolling X… ${bookmarks.length} saved posts collected`;
+          ? t('x_liveLatest', goal, Math.min(collected, goal))
+          : t('x_liveAll', bookmarks.length);
 
-        if (goal > 0 && (bookmarks.length >= goal || collectedThisRun >= goal)) {
+        if (goal > 0 && collected >= goal) {
           break;
         }
 
         const beforeY = window.scrollY;
         window.scrollBy({ top: Math.max(760, Math.round(window.innerHeight * 0.85)), behavior: 'smooth' });
         await sleep(1150);
-        if (window.scrollY === beforeY && added === 0) {
-          idleRounds++;
-        }
+        if (added === 0 && window.scrollY === beforeY) idleRounds++;
+        else idleRounds = 0;
       }
-      statusMessage = stopRequested
-        ? `Stopped at ${bookmarks.length} bookmarks (saved locally).`
-        : goal > 0
-          ? `Done! Collected up to ${goal} bookmarks (${bookmarks.length} saved locally).`
-          : `Finished! ${bookmarks.length} bookmarks collected & saved locally.`;
+      cacheOk = saveCachedBookmarks(bookmarks) && cacheOk;
+      statusMessage = leftPage
+        ? t('x_statusLeftPage', bookmarks.length)
+        : stopRequested
+          ? t('x_statusStopped', bookmarks.length)
+          : goal > 0
+            ? t('x_statusDone', goal, bookmarks.length)
+            : t('x_statusFinished', bookmarks.length);
+      if (!cacheOk) {
+        statusMessage += ' ' + t('x_cacheFull');
+      }
     } finally {
       isSyncing = false;
       stopRequested = false;
@@ -1161,12 +1338,24 @@
     }
   }
 
+  // Remembers each button's real label while it is showing a temporary one, so two quick clicks
+  // cannot leave it stuck on "Saved" forever.
+  const flashState = new WeakMap();
+
+  // Shows a short confirmation on a button, then puts the original label back.
   function flashButton(btn, label) {
-    const orig = btn.textContent;
+    const prev = flashState.get(btn);
+    const orig = prev ? prev.orig : btn.textContent;
+    if (prev) clearTimeout(prev.timer);
     btn.textContent = label;
-    setTimeout(() => { btn.textContent = orig; }, 1400);
+    const timer = setTimeout(() => {
+      btn.textContent = orig;
+      flashState.delete(btn);
+    }, 1400);
+    flashState.set(btn, { orig, timer });
   }
 
+  // Builds the main window once; after that it is only hidden and shown.
   function buildModal() {
     if (backdrop) return;
     backdrop = el('div');
@@ -1179,21 +1368,23 @@
     modal.id = 'x-bm-modal';
     modal.setAttribute('role', 'dialog');
     modal.setAttribute('aria-modal', 'true');
-    modal.setAttribute('aria-label', 'Bookmarks Search & Export for X');
+    modal.setAttribute('aria-label', t('x_name'));
 
     const header = el('div', 'x-bm-header');
     const titleBox = el('div');
-    titleBox.appendChild(el('h2', 'x-bm-title', 'Bookmarks Search & Export for X'));
-    titleBox.appendChild(el('div', 'x-bm-subtitle', '100% local in your browser · Works on x.com/i/history & /i/bookmarks'));
+    titleBox.appendChild(el('h2', 'x-bm-title', t('x_name')));
+    titleBox.appendChild(el('div', 'x-bm-subtitle', t('x_subtitle')));
     const closeBtn = el('button', 'x-bm-close', '✕');
     closeBtn.type = 'button';
+    closeBtn.title = t('x_close');
+    closeBtn.setAttribute('aria-label', t('x_close'));
     closeBtn.onclick = () => closeModal();
     header.append(titleBox, closeBtn);
 
     const controls = el('div', 'x-bm-controls');
     searchInput = el('input', 'x-bm-search');
     searchInput.type = 'search';
-    searchInput.placeholder = 'Search bookmarks by text, @handle, hashtag, or link...';
+    searchInput.placeholder = t('x_searchPlaceholder');
     searchInput.oninput = () => {
       clearTimeout(searchTimer);
       searchTimer = setTimeout(() => {
@@ -1205,7 +1396,7 @@
 
     const pills = el('div', 'x-bm-pills');
     ['All', 'Photo', 'Video', 'Link', 'Text'].forEach((kind) => {
-      const label = kind === 'Photo' ? 'Photos' : kind === 'Video' ? 'Videos' : kind === 'Link' ? 'Links' : kind;
+      const label = t(FILTER_LABEL_KEYS[kind]);
       const btn = el('button', 'x-bm-filter-btn' + (kind === mediaFilter ? ' active' : ''), label);
       btn.type = 'button';
       btn.onclick = () => {
@@ -1220,12 +1411,12 @@
 
     sortSelect = el('select', 'x-bm-select');
     [
-      ['order', 'Sort: Saved Order'],
-      ['newest', 'Sort: Newest Post'],
-      ['oldest', 'Sort: Oldest Post'],
-      ['likes', 'Sort: Most Likes'],
-      ['reposts', 'Sort: Most Reposts'],
-      ['views', 'Sort: Most Views'],
+      ['order', t('x_sortOrder')],
+      ['newest', t('x_sortNewest')],
+      ['oldest', t('x_sortOldest')],
+      ['likes', t('x_sortLikes')],
+      ['reposts', t('x_sortReposts')],
+      ['views', t('x_sortViews')],
     ].forEach(([val, label]) => {
       const opt = el('option', '', label);
       opt.value = val;
@@ -1244,32 +1435,32 @@
     const btnGroup = el('div', 'x-bm-btn-group');
 
     const limitWrap = el('label', 'x-bm-limit-wrap');
-    limitWrap.title = 'Optional: type how many latest bookmarks to collect (e.g. 50). Leave blank for All.';
-    limitWrap.appendChild(document.createTextNode('Max:'));
+    limitWrap.title = t('x_limitTitle');
+    limitWrap.appendChild(document.createTextNode(t('x_limitLabel')));
     limitInput = el('input', 'x-bm-limit-input');
     limitInput.type = 'number';
     limitInput.min = '1';
     limitInput.max = '5000';
-    limitInput.placeholder = 'All';
+    limitInput.placeholder = t('x_limitPlaceholder');
     limitInput.oninput = () => {
       const v = parseInt(limitInput.value, 10);
       collectTargetCount = Number.isFinite(v) && v > 0 ? v : 0;
       collectBtn.textContent = collectTargetCount > 0
-        ? `Auto-Scroll Latest ${collectTargetCount}`
-        : 'Auto-Scroll & Collect All';
+        ? t('x_collectLatest', collectTargetCount)
+        : t('x_collectAll');
       updateExportHelpUI();
     };
     limitWrap.appendChild(limitInput);
 
-    collectBtn = el('button', 'x-bm-btn x-bm-btn-primary', 'Auto-Scroll & Collect All');
+    collectBtn = el('button', 'x-bm-btn x-bm-btn-primary', t('x_collectAll'));
     collectBtn.type = 'button';
     collectBtn.onclick = () => runAutoScrollCollect();
 
-    captureVisibleBtn = el('button', 'x-bm-btn', 'Capture Visible');
+    captureVisibleBtn = el('button', 'x-bm-btn', t('x_captureVisible'));
     captureVisibleBtn.type = 'button';
     captureVisibleBtn.onclick = () => {
       const added = harvestVisibleNow(false);
-      if (added === 0) statusMessage = `All visible posts already captured (${bookmarks.length} total).`;
+      if (added === 0) statusMessage = t('x_statusAllCaptured', bookmarks.length);
       renderList();
     };
 
@@ -1279,7 +1470,7 @@
       const list = getFilteredAndSorted();
       if (!list.length) return;
       downloadBlob(`x-bookmarks-${new Date().toISOString().slice(0, 10)}.csv`, buildCsv(list), 'text/csv;charset=utf-8');
-      flashButton(csvBtn, 'Saved');
+      flashButton(csvBtn, t('x_saved'));
     };
 
     jsonBtn = el('button', 'x-bm-btn', 'JSON');
@@ -1288,7 +1479,7 @@
       const list = getFilteredAndSorted();
       if (!list.length) return;
       downloadBlob(`x-bookmarks-${new Date().toISOString().slice(0, 10)}.json`, buildJson(list), 'application/json;charset=utf-8');
-      flashButton(jsonBtn, 'Saved');
+      flashButton(jsonBtn, t('x_saved'));
     };
 
     mdBtn = el('button', 'x-bm-btn', 'Markdown');
@@ -1297,16 +1488,16 @@
       const list = getFilteredAndSorted();
       if (!list.length) return;
       downloadBlob(`x-bookmarks-${new Date().toISOString().slice(0, 10)}.md`, buildMarkdown(list), 'text/markdown;charset=utf-8');
-      flashButton(mdBtn, 'Saved');
+      flashButton(mdBtn, t('x_saved'));
     };
 
-    clearBtn = el('button', 'x-bm-btn', 'Clear');
+    clearBtn = el('button', 'x-bm-btn', t('x_clear'));
     clearBtn.type = 'button';
-    clearBtn.title = 'Clear local bookmark cache';
+    clearBtn.title = t('x_clearTitle');
     clearBtn.onclick = () => {
       bookmarks = [];
       clearCachedBookmarks();
-      statusMessage = 'Local cache cleared.';
+      statusMessage = t('x_statusCleared');
       renderList();
     };
 
@@ -1354,7 +1545,9 @@
     renderList();
   }
 
+  // Shows the window, picking up whatever is on screen first.
   function openModal() {
+    if (!isSyncing) refreshCacheOwner();
     buildModal();
     if (isBookmarksRoute()) {
       harvestVisibleNow(false);
@@ -1364,10 +1557,13 @@
     setTimeout(() => { if (searchInput) searchInput.focus(); }, 60);
   }
 
+  // Hides the window. Nothing is destroyed, the data stays.
   function closeModal() {
     if (backdrop) backdrop.classList.remove('x-bm-open');
   }
 
+  // Tries to put an Export button inside X's own header. X rearranges that header now and then,
+  // so if the spot cannot be found the floating button takes over.
   function mountNativeHeaderButton() {
     if (!isBookmarksRoute()) {
       const old = document.getElementById('x-bm-native-header-btn');
@@ -1386,10 +1582,10 @@
 
     let btn = document.getElementById('x-bm-native-header-btn');
     if (!btn) {
-      btn = el('button', 'x-bm-header-btn', 'Export');
+      btn = el('button', 'x-bm-header-btn', t('x_export'));
       btn.id = 'x-bm-native-header-btn';
       btn.type = 'button';
-      btn.title = 'Search, filter & export your X bookmarks (CSV / JSON / Markdown)';
+      btn.title = t('x_headerBtnTitle');
       btn.onclick = (e) => {
         e.preventDefault();
         e.stopPropagation();
@@ -1406,7 +1602,10 @@
     return true;
   }
 
+  // X is a single-page app and never really reloads, so this runs on a timer and after navigation
+  // to notice where we are.
   function syncRoute() {
+    if (!isSyncing) refreshCacheOwner();
     const visible = isBookmarksRoute();
     const headerMounted = mountNativeHeaderButton();
     if (launcher) {
@@ -1418,9 +1617,11 @@
     }
   }
 
+  // Answers the toolbar icon: open the window, or explain where to go first.
   function registerToolbarListener() {
     const api = typeof chrome !== 'undefined' ? chrome : (typeof browser !== 'undefined' ? browser : null);
     if (!api || !api.runtime || !api.runtime.onMessage) return;
+    // Chromium listeners answer through sendResponse; the Promise style is Firefox only.
     api.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
       if (!msg || msg.type !== 'SAUDALABS_XBM_OPEN') return undefined;
       // Open immediately on /i/history or /i/bookmarks, OR if user already has cached bookmarks!
@@ -1431,12 +1632,13 @@
       }
       sendResponse({
         opened: false,
-        reason: 'Open x.com/i/bookmarks (or x.com/i/history) using the button below, then click Export or this toolbar icon.',
+        reason: t('x_openFirst'),
       });
       return false;
     });
   }
 
+  // Start-up: styles, floating button, toolbar listener, then keep an eye on the route.
   function init() {
     injectStyles();
     launcher = el('div');
@@ -1455,4 +1657,6 @@
   } else {
     init();
   }
+  // You read the whole file. That deserves a coffee, and the Ko-fi link above is right there.
+
 })();
