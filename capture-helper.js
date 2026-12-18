@@ -9,7 +9,6 @@
   const api = typeof browser !== 'undefined' ? browser : chrome;
   const STYLE_ID = 'saudalabs-fpc-capture-style';
   const OVERLAY_ID = 'saudalabs-fpc-region-overlay';
-  const PIN_ATTR = 'data-saudalabs-fpc-pin';
   const HIDE_ATTR = 'data-saudalabs-fpc-hidden';
 
   function waitFramesAndDelay(ms = 65) {
@@ -35,27 +34,35 @@
     }
   }
 
-  function markPinnedElements() {
+  // Sticky elements are only "pinned" while stuck to the viewport edge; when they
+  // sit in their natural flow position (e.g. table headers mid-page) they must stay visible.
+  function isStuckToViewport(el, cs) {
+    const rect = el.getBoundingClientRect();
+    if (rect.width === 0 && rect.height === 0) return false;
+    const vh = document.documentElement.clientHeight || window.innerHeight;
+    const top = parseFloat(cs.top);
+    const bottom = parseFloat(cs.bottom);
+    if (!Number.isNaN(top) && Math.abs(rect.top - top) < 1.5) return true;
+    if (!Number.isNaN(bottom) && Math.abs(vh - rect.bottom - bottom) < 1.5) return true;
+    return false;
+  }
+
+  // Re-evaluated after every scroll step, so headers that only become fixed
+  // via JS after scrolling (common "sticky on scroll" pattern) are caught too.
+  function setPinnedHidden(hidden) {
     const all = document.querySelectorAll('*');
     for (let i = 0; i < all.length; i += 1) {
       const el = all[i];
-      if (!el || el === document.documentElement || el === document.body) continue;
-      if (!(el instanceof HTMLElement)) continue;
-      const pos = getComputedStyle(el).position;
-      if (pos === 'fixed' || pos === 'sticky') {
-        el.setAttribute(PIN_ATTR, '1');
-      }
-    }
-  }
-
-  function setPinnedHidden(hidden) {
-    const pinned = document.querySelectorAll(`[${PIN_ATTR}="1"]`);
-    for (let i = 0; i < pinned.length; i += 1) {
+      if (el === document.documentElement || el === document.body) continue;
+      if (!(el instanceof HTMLElement) || el.id === OVERLAY_ID) continue;
+      let hide = false;
       if (hidden) {
-        pinned[i].setAttribute(HIDE_ATTR, '1');
-      } else {
-        pinned[i].removeAttribute(HIDE_ATTR);
+        const cs = getComputedStyle(el);
+        if (cs.position === 'fixed') hide = true;
+        else if (cs.position === 'sticky') hide = isStuckToViewport(el, cs);
       }
+      if (hide) el.setAttribute(HIDE_ATTR, '1');
+      else if (el.hasAttribute(HIDE_ATTR)) el.removeAttribute(HIDE_ATTR);
     }
   }
 
@@ -74,7 +81,10 @@
     );
 
     injectCaptureStyle();
-    markPinnedElements();
+
+    // clientHeight excludes a horizontal scrollbar; stepping by innerHeight would
+    // skip the rows hidden behind it on every frame.
+    const clientH = docEl && docEl.clientHeight > 0 ? Math.min(docEl.clientHeight, window.innerHeight) : window.innerHeight;
 
     return {
       ok: true,
@@ -83,6 +93,7 @@
         scrollHeight,
         viewportW: window.innerWidth,
         viewportH: window.innerHeight,
+        clientH,
         dpr: window.devicePixelRatio || 1,
         origX: window.scrollX || window.pageXOffset || 0,
         origY: window.scrollY || window.pageYOffset || 0,
@@ -93,9 +104,10 @@
   }
 
   async function scrollToAndSettle(msg) {
-    setPinnedHidden(Boolean(msg.hideFixed));
     window.scrollTo(msg.x || 0, msg.y || 0);
     await waitFramesAndDelay(70);
+    setPinnedHidden(Boolean(msg.hideFixed));
+    await waitFramesAndDelay(30);
     return {
       ok: true,
       actualX: window.scrollX || window.pageXOffset || 0,
@@ -104,9 +116,8 @@
   }
 
   function restorePage(msg) {
-    const pinned = document.querySelectorAll(`[${PIN_ATTR}]`);
+    const pinned = document.querySelectorAll(`[${HIDE_ATTR}]`);
     for (let i = 0; i < pinned.length; i += 1) {
-      pinned[i].removeAttribute(PIN_ATTR);
       pinned[i].removeAttribute(HIDE_ATTR);
     }
     const style = document.getElementById(STYLE_ID);
