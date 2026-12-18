@@ -1333,7 +1333,7 @@
     "message": " (interrompido antes do fim)"
   },
   "ig_status_done": {
-    "message": "Pronto: $1 posts analisados$2$3"
+    "message": "Pronto: $1 posts analisados$2"
   },
   "ig_status_kept": {
     "message": " — mostrando os $1 posts já carregados."

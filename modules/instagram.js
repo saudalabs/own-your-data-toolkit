@@ -1824,7 +1824,7 @@
           ? t('ig_status_hidden_note')
           : '';
         const stoppedNote = stopRequested ? t('ig_status_stopped_note') : '';
-        setStatus(t('ig_status_done', formatNumber(posts.length), stoppedNote, hiddenNote), false);
+        setStatus(t('ig_status_done', formatNumber(posts.length), stoppedNote + hiddenNote), false);
       }
 
       renderPosts();

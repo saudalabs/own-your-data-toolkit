@@ -1333,7 +1333,7 @@
     "message": " (stopped early)"
   },
   "ig_status_done": {
-    "message": "Done: $1 posts analyzed$2$3"
+    "message": "Done: $1 posts analyzed$2"
   },
   "ig_status_kept": {
     "message": " — showing $1 loaded posts."
