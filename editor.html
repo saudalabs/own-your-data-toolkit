@@ -1,0 +1,273 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Capture Editor – Full Page Capture by SaudaLabs</title>
+<style>
+  :root {
+    --bg: #0b0f19;
+    --panel: #121826;
+    --panel-2: #182236;
+    --border: #1e293b;
+    --text: #f1f5f9;
+    --muted: #94a3b8;
+    --accent: #38bdf8;
+    --emerald: #10b981;
+    --danger: #ef4444;
+    --warn: #facc15;
+  }
+  * { box-sizing: border-box; }
+  html, body {
+    margin: 0;
+    padding: 0;
+    min-height: 100vh;
+    background: var(--bg);
+    color: var(--text);
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    font-size: 13px;
+  }
+  .app {
+    display: flex;
+    flex-direction: column;
+    min-height: 100vh;
+  }
+  .toolbar {
+    position: sticky;
+    top: 0;
+    z-index: 50;
+    background: rgba(18, 24, 38, 0.96);
+    backdrop-filter: blur(8px);
+    border-bottom: 1px solid var(--border);
+    padding: 10px 16px;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+  }
+  .brand {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+  }
+  .brand img {
+    width: 28px;
+    height: 28px;
+    border-radius: 7px;
+  }
+  .brand-title {
+    font-weight: 700;
+    font-size: 14px;
+    color: #f8fafc;
+  }
+  .dims-pill {
+    font-size: 11px;
+    font-weight: 600;
+    padding: 3px 8px;
+    border-radius: 999px;
+    background: #1a2438;
+    border: 1px solid #2b3c5c;
+    color: #cbd5e1;
+  }
+  .group {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px;
+  }
+  .divider {
+    width: 1px;
+    height: 24px;
+    background: var(--border);
+    margin: 0 2px;
+  }
+  .tool-btn, .exp-btn, .select-pdf {
+    border: 1px solid #29364f;
+    background: var(--panel-2);
+    color: var(--text);
+    font-size: 12px;
+    font-weight: 600;
+    padding: 6px 10px;
+    border-radius: 8px;
+    cursor: pointer;
+    transition: background 0.14s ease, border-color 0.14s ease;
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+  }
+  .tool-btn:hover:not(:disabled), .exp-btn:hover:not(:disabled) {
+    background: #22304b;
+    border-color: var(--accent);
+  }
+  .tool-btn.active {
+    background: rgba(56, 189, 248, 0.18);
+    border-color: var(--accent);
+    color: #e0f2fe;
+  }
+  .tool-btn:disabled, .exp-btn:disabled {
+    opacity: 0.45;
+    cursor: not-allowed;
+  }
+  .exp-primary {
+    background: rgba(16, 185, 129, 0.18);
+    border-color: rgba(52, 211, 153, 0.45);
+    color: #d1fae5;
+  }
+  .exp-primary:hover:not(:disabled) {
+    background: rgba(16, 185, 129, 0.28);
+    border-color: #34d399;
+  }
+  .select-pdf {
+    padding: 5px 8px;
+    color: #cbd5e1;
+  }
+  .banner {
+    display: none;
+    padding: 8px 16px;
+    font-size: 12px;
+    background: rgba(245, 158, 11, 0.12);
+    border-bottom: 1px solid rgba(245, 158, 11, 0.35);
+    color: #fcd34d;
+    text-align: center;
+  }
+  .banner.visible { display: block; }
+  .hint-bar {
+    padding: 6px 16px;
+    font-size: 11.5px;
+    color: var(--muted);
+    background: #0e1422;
+    border-bottom: 1px solid var(--border);
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+  }
+  .toast {
+    color: #34d399;
+    font-weight: 600;
+  }
+  .stage {
+    flex: 1;
+    overflow: auto;
+    padding: 20px;
+    display: flex;
+    justify-content: center;
+    align-items: flex-start;
+  }
+  .canvas-wrap {
+    position: relative;
+    display: inline-block;
+    box-shadow: 0 20px 55px rgba(0, 0, 0, 0.55);
+    border: 1px solid #26344f;
+    background: #ffffff;
+    line-height: 0;
+  }
+  #editorCanvas {
+    display: block;
+    cursor: crosshair;
+  }
+  #editorCanvas.mode-pan {
+    cursor: default;
+  }
+  #editorCanvas.fit-width {
+    max-width: min(1180px, calc(100vw - 48px));
+    height: auto;
+  }
+  .preview-box {
+    position: absolute;
+    display: none;
+    pointer-events: none;
+  }
+  .kofi-bar {
+    border-top: 1px solid var(--border);
+    background: var(--panel);
+    padding: 11px 16px;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: center;
+    gap: 10px;
+    font-size: 12px;
+    color: var(--muted);
+  }
+  .kofi-link {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 5px 12px;
+    border-radius: 999px;
+    background: rgba(56, 189, 248, 0.14);
+    border: 1px solid rgba(56, 189, 248, 0.4);
+    color: #e0f2fe;
+    font-weight: 700;
+    text-decoration: none;
+    font-size: 12px;
+  }
+  .kofi-link:hover {
+    background: rgba(56, 189, 248, 0.24);
+  }
+  @media print {
+    body { background: #ffffff; }
+    .toolbar, .banner, .hint-bar, .kofi-bar { display: none !important; }
+    .stage { padding: 0; overflow: visible; }
+    .canvas-wrap { border: none; box-shadow: none; }
+    #editorCanvas { max-width: 100% !important; width: 100% !important; height: auto !important; }
+  }
+</style>
+</head>
+<body>
+  <div class="app">
+    <div class="toolbar">
+      <div class="brand">
+        <img src="icons/icon-48.png" alt="">
+        <span class="brand-title">Full Page Capture</span>
+        <span class="dims-pill" id="dimsBadge">Loading…</span>
+      </div>
+
+      <div class="group">
+        <button type="button" class="tool-btn active" id="toolBlur" title="Drag to pixelate sensitive info">Blur / Pixelate</button>
+        <button type="button" class="tool-btn" id="toolHighlight" title="Drag yellow highlight box">Highlight</button>
+        <button type="button" class="tool-btn" id="toolCallout" title="Drag red callout border">Red Box</button>
+        <button type="button" class="tool-btn" id="toolPan" title="Inspect without drawing">View</button>
+        <button type="button" class="tool-btn" id="btnUndo" disabled title="Undo last edit (Ctrl+Z)">Undo</button>
+        <span class="divider"></span>
+        <button type="button" class="tool-btn active" id="btnZoom" title="Toggle Fit Width / 100%">Fit Width</button>
+      </div>
+
+      <div class="group">
+        <button type="button" class="exp-btn exp-primary" id="btnPng">Download PNG</button>
+        <button type="button" class="exp-btn" id="btnJpg">Download JPG</button>
+        <select class="select-pdf" id="pdfMode" title="PDF page layout">
+          <option value="a4">PDF: A4 Pages</option>
+          <option value="single">PDF: Single Page</option>
+        </select>
+        <button type="button" class="exp-btn exp-primary" id="btnPdf">Download PDF</button>
+        <button type="button" class="exp-btn" id="btnCopy">Copy Image</button>
+        <button type="button" class="exp-btn" id="btnPrint">Print</button>
+      </div>
+    </div>
+
+    <div class="banner" id="noticeBanner"></div>
+
+    <div class="hint-bar">
+      <span id="toolHint">Drag any rectangle on the image to pixelate sensitive info (passwords, emails, prices). 100% local &amp; free.</span>
+      <span class="toast" id="toastMsg"></span>
+    </div>
+
+    <div class="stage">
+      <div class="canvas-wrap" id="canvasWrap">
+        <canvas id="editorCanvas" class="fit-width"></canvas>
+        <div class="preview-box" id="previewBox"></div>
+      </div>
+    </div>
+
+    <div class="kofi-bar">
+      <span>100% free &amp; open source by SaudaLabs — if this saved you time, buy a coffee or request a feature on Ko-fi ☕</span>
+      <a class="kofi-link" href="https://ko-fi.com/saudalabs" target="_blank" rel="noopener noreferrer">Support on Ko-fi ↗</a>
+    </div>
+  </div>
+
+  <script src="pdf-export.js"></script>
+  <script src="editor.js"></script>
+</body>
+</html>

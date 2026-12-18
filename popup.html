@@ -1,0 +1,298 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Own Your Data – SaudaLabs Toolkit</title>
+<style>
+  :root {
+    --bg: #0b0f19;
+    --card: #121826;
+    --card-hover: #172033;
+    --border: #1e293b;
+    --text: #f1f5f9;
+    --muted: #94a3b8;
+    --active-bg: rgba(16, 185, 129, 0.14);
+    --active-fg: #34d399;
+    --active-bd: rgba(52, 211, 153, 0.35);
+    --off-bg: rgba(148, 163, 184, 0.10);
+    --off-fg: #94a3b8;
+    --off-bd: rgba(148, 163, 184, 0.22);
+  }
+  * { box-sizing: border-box; }
+  body {
+    width: 360px;
+    margin: 0;
+    padding: 14px;
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    background: var(--bg);
+    color: var(--text);
+    font-size: 13px;
+    line-height: 1.4;
+  }
+  .header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    margin-bottom: 12px;
+  }
+  .brand {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+  }
+  .brand img {
+    width: 32px;
+    height: 32px;
+    border-radius: 8px;
+  }
+  .title {
+    font-size: 14.5px;
+    font-weight: 700;
+    letter-spacing: -0.01em;
+    color: #f8fafc;
+  }
+  .subtitle {
+    font-size: 11px;
+    color: var(--muted);
+  }
+  .counter-pill {
+    font-size: 11px;
+    font-weight: 600;
+    padding: 3px 8px;
+    border-radius: 999px;
+    background: #172033;
+    border: 1px solid #26344f;
+    color: #cbd5e1;
+    white-space: nowrap;
+  }
+  .notice {
+    display: none;
+    background: rgba(245, 158, 11, 0.12);
+    border: 1px solid rgba(245, 158, 11, 0.35);
+    color: #fcd34d;
+    border-radius: 9px;
+    padding: 8px 10px;
+    font-size: 11.5px;
+    margin-bottom: 10px;
+  }
+  .notice.visible { display: block; }
+  .modules {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    margin-bottom: 12px;
+  }
+  .card {
+    background: var(--card);
+    border: 1px solid var(--border);
+    border-radius: 11px;
+    padding: 10px 11px;
+    transition: background 0.15s ease, border-color 0.15s ease;
+  }
+  .card:hover {
+    background: var(--card-hover);
+    border-color: #2c3c58;
+  }
+  .card-top {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+  }
+  .card-info {
+    display: flex;
+    align-items: center;
+    gap: 9px;
+    min-width: 0;
+    flex: 1;
+  }
+  .badge {
+    width: 28px;
+    height: 28px;
+    border-radius: 8px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 11px;
+    font-weight: 800;
+    color: #ffffff;
+    flex-shrink: 0;
+    letter-spacing: 0.02em;
+  }
+  .meta {
+    min-width: 0;
+  }
+  .mod-name {
+    font-size: 13px;
+    font-weight: 650;
+    color: #f8fafc;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .mod-sub {
+    font-size: 11px;
+    color: var(--muted);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .controls {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex-shrink: 0;
+  }
+  .pill {
+    font-size: 10.5px;
+    font-weight: 700;
+    padding: 2px 7px;
+    border-radius: 999px;
+    border: 1px solid var(--off-bd);
+    background: var(--off-bg);
+    color: var(--off-fg);
+  }
+  .pill.active {
+    background: var(--active-bg);
+    color: var(--active-fg);
+    border-color: var(--active-bd);
+  }
+  .switch {
+    position: relative;
+    display: inline-block;
+    width: 36px;
+    height: 20px;
+  }
+  .switch input {
+    opacity: 0;
+    width: 0;
+    height: 0;
+  }
+  .slider {
+    position: absolute;
+    cursor: pointer;
+    inset: 0;
+    background: #273247;
+    border-radius: 999px;
+    transition: background 0.18s ease;
+  }
+  .slider::before {
+    content: "";
+    position: absolute;
+    height: 14px;
+    width: 14px;
+    left: 3px;
+    top: 3px;
+    background: #e2e8f0;
+    border-radius: 50%;
+    transition: transform 0.18s ease;
+  }
+  .switch input:checked + .slider {
+    background: #10b981;
+  }
+  .switch input:checked + .slider::before {
+    transform: translateX(16px);
+    background: #ffffff;
+  }
+  .switch input:disabled + .slider {
+    opacity: 0.55;
+    cursor: wait;
+  }
+  .card-actions {
+    margin-top: 8px;
+    padding-top: 8px;
+    border-top: 1px solid #1c263a;
+    display: flex;
+    justify-content: flex-end;
+  }
+  .open-btn {
+    width: 100%;
+    border: 1px solid #2e4063;
+    background: #1b2842;
+    color: #e0f2fe;
+    font-size: 11.5px;
+    font-weight: 600;
+    padding: 6px 10px;
+    border-radius: 7px;
+    cursor: pointer;
+    transition: background 0.15s ease, border-color 0.15s ease;
+  }
+  .open-btn:hover {
+    background: #243659;
+    border-color: #38bdf8;
+    color: #ffffff;
+  }
+  .cap-actions {
+    margin-top: 8px;
+    padding-top: 8px;
+    border-top: 1px solid #1c263a;
+    display: grid;
+    grid-template-columns: 1fr 1fr 1fr;
+    gap: 6px;
+  }
+  .cap-btn {
+    border: 1px solid #2e4063;
+    background: #1b2842;
+    color: #e0f2fe;
+    font-size: 11px;
+    font-weight: 600;
+    padding: 6px 6px;
+    border-radius: 7px;
+    cursor: pointer;
+    text-align: center;
+    transition: background 0.15s ease, border-color 0.15s ease;
+  }
+  .cap-btn:hover:not(:disabled) {
+    background: #243659;
+    border-color: #38bdf8;
+    color: #ffffff;
+  }
+  .cap-btn:disabled {
+    opacity: 0.55;
+    cursor: wait;
+  }
+  .footer {
+    border-top: 1px solid var(--border);
+    padding-top: 9px;
+    display: flex;
+    flex-direction: column;
+    gap: 3px;
+    font-size: 11px;
+    color: var(--muted);
+    text-align: center;
+  }
+  .footer a {
+    color: #38bdf8;
+    text-decoration: none;
+    font-weight: 600;
+  }
+  .footer a:hover {
+    text-decoration: underline;
+  }
+</style>
+</head>
+<body>
+  <div class="header">
+    <div class="brand">
+      <img src="icons/icon-48.png" alt="">
+      <div>
+        <div class="title">Own Your Data</div>
+        <div class="subtitle">SaudaLabs Toolkit · v0.2.0</div>
+      </div>
+    </div>
+    <span class="counter-pill" id="activeCounter">0 / 5 active</span>
+  </div>
+
+  <div class="notice" id="noticeBox"></div>
+  <div class="modules" id="modulesList"></div>
+
+  <div class="footer">
+    <span>100% free &amp; local by SaudaLabs · Zero tracking</span>
+    <a href="https://ko-fi.com/saudalabs" target="_blank" rel="noopener noreferrer">Support or request the next module ↗</a>
+  </div>
+
+  <script src="modules-config.js"></script>
+  <script src="popup.js"></script>
+</body>
+</html>
