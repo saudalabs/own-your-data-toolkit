@@ -594,18 +594,24 @@
     const existing = scrapeRenderedTranscriptDom();
     if (existing.length > 0) return existing;
 
-    // Try expanding description if "Show transcript" button is hidden inside it
-    const expandBtn = document.querySelector('tp-yt-paper-button#expand, #description-inline-expander #expand');
-    if (expandBtn && expandBtn.offsetParent !== null) {
-      expandBtn.click();
-      await sleep(350);
+    // YouTube may still be building the description when we get here, so give its "Show transcript" button
+    // a few seconds to appear (and open the description once, because it likes to hide in there).
+    let transcriptBtn = null;
+    let expanded = false;
+    for (let i = 0; i < 12 && !transcriptBtn; i++) {
+      if (i) await sleep(300);
+      const expandBtn = expanded ? null : document.querySelector('tp-yt-paper-button#expand, #description-inline-expander #expand');
+      if (expandBtn && expandBtn.offsetParent !== null) {
+        expandBtn.click();
+        expanded = true;
+        await sleep(350);
+      }
+      transcriptBtn =
+        document.querySelector('ytd-video-description-transcript-section-renderer button') ||
+        Array.from(document.querySelectorAll('button')).find((b) =>
+          /show transcript|mostrar transcri|transcripción|transkript/i.test((b.textContent || '') + ' ' + (b.getAttribute('aria-label') || ''))
+        );
     }
-
-    const transcriptBtn =
-      document.querySelector('ytd-video-description-transcript-section-renderer button') ||
-      Array.from(document.querySelectorAll('button')).find((b) =>
-        /show transcript|mostrar transcri|transcripción|transkript/i.test((b.textContent || '') + ' ' + (b.getAttribute('aria-label') || ''))
-      );
 
     if (!transcriptBtn) return [];
     transcriptBtn.click();
@@ -1187,6 +1193,7 @@
   let videoMeta = { videoId: '', title: '', channel: '', url: '' };
   let tracks = [];
   let selectedTrackIndex = 0;
+  let fromPanel = false; // true when the lines on screen came from YouTube's own panel, which picks its own language
   let segments = [];
   let searchQuery = '';
   let onlyMatches = false;
@@ -1524,13 +1531,37 @@
       return;
     }
     trackSelect.disabled = false;
+    if (fromPanel) {
+      const opt = el('option', '', t('yt_defaultTrack'));
+      opt.value = '-1';
+      opt.selected = true;
+      trackSelect.appendChild(opt);
+    }
     tracks.forEach((track, idx) => {
       const suffix = track.isAuto ? t('yt_autoSuffix') : '';
       const opt = el('option', '', `${track.label}${suffix}`);
       opt.value = String(idx);
-      if (idx === selectedTrackIndex) opt.selected = true;
+      if (!fromPanel && idx === selectedTrackIndex) opt.selected = true;
       trackSelect.appendChild(opt);
     });
+  }
+
+  // Puts new lines on screen and keeps the language menu honest about where they came from.
+  function showSegments(lines, panel) {
+    segments = lines;
+    fromPanel = panel;
+    populateTrackSelector();
+  }
+
+  // Which track to open first: your language if a human captioned it, then the language spoken in the video
+  // (the automatic track gives it away), then any human one. "First in the alphabet" is not a preference:
+  // that is how everybody used to get Arabic.
+  function preferredTrack() {
+    const base = (code) => String(code || '').toLowerCase().split('-')[0];
+    const human = (code) => tracks.findIndex((track) => !track.isAuto && base(track.languageCode) === base(code));
+    const auto = tracks.find((track) => track.isAuto);
+    const picks = [human(navigator.language), auto ? human(auto.languageCode) : -1, tracks.findIndex((track) => !track.isAuto)];
+    return picks.find((idx) => idx >= 0) ?? 0;
   }
 
   // True when a newer load started or the video changed while we were waiting on the network.
@@ -1550,7 +1581,7 @@
     const fetched = await fetchTrackSegments(tracks[index].baseUrl);
     if (isStaleLoad(my, vid)) return;
     if (fetched.length > 0) {
-      segments = fetched;
+      showSegments(fetched, false);
       isLoading = false;
       renderBody();
       return;
@@ -1560,7 +1591,7 @@
     if (isStaleLoad(my, vid)) return;
     isLoading = false;
     if (scraped.length > 0) {
-      segments = scraped;
+      showSegments(scraped, true);
     } else {
       segments = [];
       errorMsg = t('yt_errBlocked');
@@ -1579,7 +1610,7 @@
     if (isStaleLoad(my, vid)) return;
     isLoading = false;
     if (scraped.length > 0) {
-      segments = scraped;
+      showSegments(scraped, true);
       loadedVideoId = currentVideoId;
     } else {
       errorMsg = t('yt_errNoPanel');
@@ -1604,6 +1635,7 @@
     videoMeta = getMetaFromDom(vid);
     tracks = [];
     segments = [];
+    fromPanel = false;
     errorMsg = '';
     isLoading = true;
     populateTrackSelector();
@@ -1622,14 +1654,12 @@
     }
 
     if (tracks.length > 0) {
-      // Prefer manual tracks over auto-generated when available
-      const manualIdx = tracks.findIndex((t) => !t.isAuto);
-      selectedTrackIndex = manualIdx >= 0 ? manualIdx : 0;
+      selectedTrackIndex = preferredTrack();
       populateTrackSelector();
       const fetched = await fetchTrackSegments(tracks[selectedTrackIndex].baseUrl);
       if (isStaleLoad(my, vid)) return;
       if (fetched.length > 0) {
-        segments = fetched;
+        showSegments(fetched, false);
         isLoading = false;
         renderBody();
         return;
@@ -1643,7 +1673,7 @@
     if (isStaleLoad(my, vid)) return;
     isLoading = false;
     if (scraped.length > 0) {
-      segments = scraped;
+      showSegments(scraped, true);
     } else {
       errorMsg = t('yt_errNoCaptions');
     }
@@ -1781,7 +1811,7 @@
     mdBtn.onclick = () => {
       const { list } = getActiveSegments();
       if (!list.length) return;
-      const trackLabel = tracks[selectedTrackIndex] ? tracks[selectedTrackIndex].label : '';
+      const trackLabel = !fromPanel && tracks[selectedTrackIndex] ? tracks[selectedTrackIndex].label : '';
       const contentStr = formatMarkdown(list, videoMeta, trackLabel, includeTimestamps, mergeParagraphs);
       downloadBlob(`${safeFilename(videoMeta.title)}.md`, contentStr, 'text/markdown;charset=utf-8');
       flashButton(mdBtn, t('yt_savedMd'));
