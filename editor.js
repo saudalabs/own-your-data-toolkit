@@ -371,16 +371,19 @@
   });
 
   // PDF export, as A4 pages or as one long page; errors land in the banner instead of vanishing.
-  btnPdf.addEventListener('click', () => {
+  btnPdf.addEventListener('click', async () => {
+    btnPdf.disabled = true;
     try {
       if (!canvas.width || !canvas.height) throw new Error(t('fpc_errEmptyCanvas'));
       const mode = pdfModeSel.value === 'single' ? 'single' : 'a4';
-      const { bytes, pageCount } = pdfLib.buildPdfFromCanvas(canvas, { mode, quality: 0.92 });
+      const { bytes, pageCount } = await pdfLib.buildPdfFromCanvas(canvas, { mode, quality: 0.92 });
       const blob = new Blob([bytes], { type: 'application/pdf' });
       downloadBlob(blob, `${sanitizeFilename(captureTitle)}.pdf`);
       showToast(pageCount === 1 ? t('fpc_toastPdfOne') : t('fpc_toastPdfMany', pageCount));
     } catch (err) {
       showBanner(t('fpc_pdfFailed', err && err.message ? err.message : err));
+    } finally {
+      btnPdf.disabled = false;
     }
   });
 
@@ -418,8 +421,7 @@
       throw new Error(t('fpc_errNoFrames'));
     }
 
-    const images = await Promise.all(frames.map((f) => loadImage(f.dataUrl)));
-    const firstImg = images[0];
+    const firstImg = await loadImage(frames[0].dataUrl);
 
     if (payload.mode === 'visible') {
       dprScale = (payload.meta && payload.meta.dpr) || 1;
@@ -456,7 +458,10 @@
       ctx.fillRect(0, 0, targetW, targetH);
 
       for (let i = 0; i < frames.length; i += 1) {
-        const img = images[i];
+        // One screenshot at a time: opening all of them together can eat a gigabyte on a long page.
+        const img = i ? await loadImage(frames[i].dataUrl) : firstImg;
+        frames[i].dataUrl = '';
+        dimsBadge.textContent = `${i + 1} / ${frames.length}`;
         const dy = Math.round((frames[i].actualY || 0) * scaleY);
         if (dy >= targetH) continue;
         const availH = Math.min(img.naturalHeight, targetH - dy);
@@ -495,6 +500,7 @@
       return;
     }
 
+    document.body.inert = true; // no exporting half a page: hands off until every piece is in place
     try {
       const resp = await sendRuntimeMessage({ type: 'SAUDALABS_FPC_GET_CAPTURE', id });
       if (resp && resp.ok && resp.payload) {
@@ -514,6 +520,8 @@
     } catch (err) {
       showBanner(err && err.message ? err.message : String(err));
       dimsBadge.textContent = t('fpc_edError');
+    } finally {
+      document.body.inert = false;
     }
   }
 

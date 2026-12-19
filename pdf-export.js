@@ -3,22 +3,6 @@
 ((root) => {
   'use strict';
 
-  // Base64 -> bytes. Uses atob in the browser and Buffer in Node, which lets the tests run without a browser.
-  function base64ToBytes(b64) {
-    if (typeof atob === 'function') {
-      const bin = atob(b64);
-      const out = new Uint8Array(bin.length);
-      for (let i = 0; i < bin.length; i += 1) {
-        out[i] = bin.charCodeAt(i) & 0xff;
-      }
-      return out;
-    }
-    if (typeof Buffer !== 'undefined') {
-      return new Uint8Array(Buffer.from(b64, 'base64'));
-    }
-    throw new Error('No base64 decoder available');
-  }
-
   // PDF structure is plain ASCII, so a char code is a byte.
   function asciiBytes(str) {
     const out = new Uint8Array(str.length);
@@ -158,7 +142,7 @@
   }
 
   // Copies a horizontal slice of the canvas onto white (JPEG has no alpha) and returns it as JPEG bytes.
-  function canvasSliceToJpeg(sourceCanvas, sx, sy, sw, sh, quality) {
+  async function canvasSliceToJpeg(sourceCanvas, sx, sy, sw, sh, quality) {
     const tmp = document.createElement('canvas');
     tmp.width = sw;
     tmp.height = sh;
@@ -166,16 +150,18 @@
     ctx.fillStyle = '#ffffff';
     ctx.fillRect(0, 0, sw, sh);
     ctx.drawImage(sourceCanvas, sx, sy, sw, sh, 0, 0, sw, sh);
-    const dataUrl = tmp.toDataURL('image/jpeg', quality);
-    const b64 = dataUrl.split(',')[1];
-    return base64ToBytes(b64);
+    // toBlob works in the background, so the tab stays alive while a long page is being packed.
+    const blob = await new Promise((resolve) => tmp.toBlob(resolve, 'image/jpeg', quality));
+    tmp.width = tmp.height = 0; // gives the memory back now, not whenever the browser feels like it
+    if (!blob) throw new Error('JPEG encoding failed');
+    return new Uint8Array(await blob.arrayBuffer());
   }
 
   /**
    * Build a PDF Uint8Array directly from an HTML5 Canvas.
    * Supports 'a4' (multi-page A4 fit-width) or 'single' (continuous page).
    */
-  function buildPdfFromCanvas(sourceCanvas, options = {}) {
+  async function buildPdfFromCanvas(sourceCanvas, options = {}) {
     const mode = options.mode === 'single' ? 'single' : 'a4';
     const quality = typeof options.quality === 'number' ? options.quality : 0.92;
     const imgW = sourceCanvas.width;
@@ -196,7 +182,7 @@
         pageW *= scale;
         pageH = MAX_PDF_DIM;
       }
-      const jpegBytes = canvasSliceToJpeg(sourceCanvas, 0, 0, imgW, imgH, quality);
+      const jpegBytes = await canvasSliceToJpeg(sourceCanvas, 0, 0, imgW, imgH, quality);
       pages.push({
         pageWidthPt: pageW,
         pageHeightPt: pageH,
@@ -220,7 +206,7 @@
         const curH = Math.min(slicePxH, imgH - sy);
         const drawH = contentW * (curH / imgW);
         const drawY = PAGE_H - MARGIN - drawH;
-        const jpegBytes = canvasSliceToJpeg(sourceCanvas, 0, sy, imgW, curH, quality);
+        const jpegBytes = await canvasSliceToJpeg(sourceCanvas, 0, sy, imgW, curH, quality);
         pages.push({
           pageWidthPt: PAGE_W,
           pageHeightPt: PAGE_H,
@@ -245,7 +231,6 @@
   const exported = {
     assemblePdf,
     buildPdfFromCanvas,
-    base64ToBytes,
   };
 
   if (typeof module !== 'undefined' && module.exports) {

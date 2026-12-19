@@ -877,8 +877,7 @@
       position: fixed;
       inset: 0;
       z-index: 99999;
-      background: rgba(12, 15, 22, 0.62);
-      backdrop-filter: blur(3px);
+      background: rgba(12, 15, 22, 0.72); /* no blur: over a playing video it would be redone for every frame */
       display: none;
       align-items: center;
       justify-content: center;
@@ -1957,6 +1956,7 @@
   // YouTube is a single-page app and never really reloads, so this runs on a timer and after
   // navigation to notice a new video and keep the buttons in place.
   function syncRoute() {
+    if (document.hidden) return; // nobody is looking, so nobody is missing a button
     const vid = getVideoId();
     const changed = vid !== currentVideoId;
     currentVideoId = vid;

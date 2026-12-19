@@ -1059,8 +1059,7 @@
       position: fixed;
       inset: 0;
       z-index: 99999;
-      background: rgba(12, 15, 24, 0.62);
-      backdrop-filter: blur(3px);
+      background: rgba(12, 15, 24, 0.72); /* no blur: it repaints the whole screen for every word the AI types */
       display: none;
       align-items: center;
       justify-content: center;
@@ -1206,6 +1205,7 @@
     .ai-ce-list { display: flex; flex-direction: column; gap: 7px; }
     .ai-ce-msg {
       background: #fff; border: 1px solid #e4e8f0; border-radius: 9px; padding: 9px 12px;
+      content-visibility: auto; contain-intrinsic-size: auto 150px; /* messages off screen cost nothing until you scroll to them */
     }
     .ai-ce-msg.user { border-left: 3px solid #2563eb; background: #fbfdff; }
     .ai-ce-msg.assistant { border-left: 3px solid #4f46e5; }
@@ -1224,6 +1224,7 @@
     .ai-ce-chat-row {
       display: flex; align-items: center; gap: 10px; padding: 8px 11px;
       background: #fff; border: 1px solid #e4e8f0; border-radius: 9px; cursor: pointer;
+      content-visibility: auto; contain-intrinsic-size: auto 38px;
     }
     .ai-ce-chat-row:hover { border-color: #c7d2fe; background: #fafbff; }
     .ai-ce-chat-row.checked { border-color: #6366f1; background: #eef2ff; }
@@ -2167,7 +2168,16 @@
     registerToolbarListener();
     syncPlacement();
 
-    const obs = new MutationObserver(() => injectIntoOpenContextMenus());
+    // A chat that is being written changes the page hundreds of times per second. Looking for
+    // menus eight times per second is plenty: nobody opens them faster than that. Please do not try.
+    let menuCheck = 0;
+    const obs = new MutationObserver(() => {
+      if (menuCheck) return;
+      menuCheck = setTimeout(() => {
+        menuCheck = 0;
+        injectIntoOpenContextMenus();
+      }, 120);
+    });
     obs.observe(document.body, { childList: true, subtree: true });
     setInterval(syncPlacement, 1400);
   }

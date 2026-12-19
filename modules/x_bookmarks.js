@@ -131,7 +131,25 @@
   }
 
   // Forgets the cache of the current account only.
+  // Saving rewrites the whole list as one long text, and the page stands still meanwhile.
+  // So while you scroll we save every few seconds instead of after every new post.
+  let saveTimer = null;
+  function saveSoon() {
+    if (saveTimer) return;
+    saveTimer = setTimeout(saveNow, 6000);
+  }
+
+  // Writes whatever is still waiting. Also called when you leave the page.
+  function saveNow() {
+    if (!saveTimer) return;
+    clearTimeout(saveTimer);
+    saveTimer = null;
+    saveCachedBookmarks(bookmarks);
+  }
+
   function clearCachedBookmarks() {
+    clearTimeout(saveTimer); // or the list would rise from the dead six seconds later
+    saveTimer = null;
     const key = cacheKey();
     try { if (key) localStorage.removeItem(key); } catch (_) {}
   }
@@ -582,8 +600,7 @@
       position: fixed;
       inset: 0;
       z-index: 99999;
-      background: rgba(10, 14, 22, 0.62);
-      backdrop-filter: blur(3px);
+      background: rgba(10, 14, 22, 0.72);
       display: none;
       align-items: center;
       justify-content: center;
@@ -774,6 +791,7 @@
       display: flex;
       gap: 12px;
       align-items: flex-start;
+      content-visibility: auto; contain-intrinsic-size: auto 130px; /* cards off screen cost nothing until you scroll to them */
     }
     .x-bm-card:hover { border-color: #cbd5e1; }
     .x-bm-thumb {
@@ -952,6 +970,7 @@
   function refreshCacheOwner() {
     const handle = detectAccountHandle();
     if (!handle || handle === cacheHandle) return;
+    saveNow(); // still under the previous account's name
     const memory = cacheHandle ? [] : bookmarks;
     cacheHandle = handle;
     const stored = loadCachedBookmarks();
@@ -963,18 +982,22 @@
   }
 
   // Quietly grabs what is on screen right now. Only does anything on the bookmarks page.
+  let known = new Map(); // id -> bookmark; rebuilt only when the list itself was replaced
+  let knownFor = null;
+
   function harvestVisibleNow(silent = false) {
     if (!isBookmarksRoute()) return 0;
-    const map = new Map(bookmarks.map((b) => [b.id, b]));
+    if (knownFor !== bookmarks) known = new Map(bookmarks.map((b) => [b.id, b]));
     const ref = { value: bookmarks.length };
-    const added = parseVisibleTweetsFromDom(map, ref);
+    const added = parseVisibleTweetsFromDom(known, ref);
     if (added > 0) {
-      bookmarks = Array.from(map.values()).sort((a, b) => a.order - b.order);
-      saveCachedBookmarks(bookmarks);
+      bookmarks = Array.from(known.values()).sort((a, b) => a.order - b.order);
+      saveSoon();
       if (!silent) {
         statusMessage = t(added === 1 ? 'x_statusCapturedOne' : 'x_statusCapturedMany', added, bookmarks.length);
       }
     }
+    knownFor = bookmarks;
     return added;
   }
 
@@ -1314,7 +1337,8 @@
         }
 
         const beforeY = window.scrollY;
-        window.scrollBy({ top: Math.max(760, Math.round(window.innerHeight * 0.85)), behavior: 'smooth' });
+        // One jump, not a glide: a smooth scroll makes X repaint its whole timeline dozens of times per step.
+        window.scrollBy({ top: Math.max(760, Math.round(window.innerHeight * 0.85)), behavior: 'instant' });
         await sleep(1150);
         if (added === 0 && window.scrollY === beforeY) idleRounds++;
         else idleRounds = 0;
@@ -1605,6 +1629,7 @@
   // X is a single-page app and never really reloads, so this runs on a timer and after navigation
   // to notice where we are.
   function syncRoute() {
+    if (document.hidden) return;
     if (!isSyncing) refreshCacheOwner();
     const visible = isBookmarksRoute();
     const headerMounted = mountNativeHeaderButton();
@@ -1650,6 +1675,8 @@
 
     window.addEventListener('popstate', () => setTimeout(syncRoute, 200));
     setInterval(syncRoute, 1200);
+    window.addEventListener('pagehide', saveNow);
+    document.addEventListener('visibilitychange', () => { if (document.hidden) saveNow(); });
   }
 
   if (document.readyState === 'loading') {

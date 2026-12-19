@@ -400,8 +400,7 @@
       position: fixed;
       inset: 0;
       z-index: 100000;
-      background: rgba(15, 18, 26, 0.62);
-      backdrop-filter: blur(2px);
+      background: rgba(15, 18, 26, 0.72);
       display: flex;
       align-items: center;
       justify-content: center;
@@ -865,6 +864,8 @@
       overflow: hidden;
       display: flex;
       flex-direction: column;
+      content-visibility: auto; /* cards off screen cost nothing until you scroll to them */
+      contain-intrinsic-size: auto 390px;
       transition: box-shadow 0.15s ease, transform 0.15s ease;
     }
     .ig-tp-card:hover {
@@ -894,8 +895,7 @@
       font-size: 12px;
       font-weight: 700;
       color: #ffffff;
-      background: rgba(20, 22, 28, 0.78);
-      backdrop-filter: blur(2px);
+      background: rgba(20, 22, 28, 0.86);
     }
     .ig-tp-rank-top {
       background: linear-gradient(135deg, #e1306c, #f77737);
@@ -1667,6 +1667,7 @@
         img.src = p.thumb;
         img.alt = t('ig_card_alt', idx + 1);
         img.loading = 'lazy';
+        img.decoding = 'async';
         img.referrerPolicy = 'no-referrer';
         thumbLink.appendChild(img);
       }
@@ -1773,6 +1774,7 @@
       // Instagram sometimes repeats posts across pages; the Set keeps each one only once.
       const seen = new Set();
       let cursor = null;
+      let painted = 0; // when the grid was last drawn
 
       while (!stopRequested && runId === scanRunId && scanned.length < total) {
         const page = await graphqlPosts(username, cursor);
@@ -1796,7 +1798,11 @@
           false
         );
 
-        if (posts.length > 0) renderPosts();
+        // Redrawing 200 cards for every 12 new posts is how a long scan starts to stutter.
+        if (posts.length > 0 && (posts.length < 30 || Date.now() - painted > 4000)) {
+          renderPosts();
+          painted = Date.now();
+        }
 
         if (!page.more || !page.cursor || page.cursor === cursor || (!page.items.length && added === 0)) {
           break;
