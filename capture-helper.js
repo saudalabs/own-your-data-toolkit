@@ -89,6 +89,32 @@
     }
   }
 
+  // Cancel flag for scrolling captures: pressing Esc stops cleanly and opens whatever was captured so far.
+  let captureCancelled = false;
+  let cancelListenerActive = false;
+
+  function onCaptureCancelKey(e) {
+    if (e.key === 'Escape') {
+      captureCancelled = true;
+    }
+  }
+
+  function startCancelGuard() {
+    captureCancelled = false;
+    if (!cancelListenerActive) {
+      window.addEventListener('keydown', onCaptureCancelKey, true);
+      cancelListenerActive = true;
+    }
+  }
+
+  function stopCancelGuard() {
+    if (cancelListenerActive) {
+      window.removeEventListener('keydown', onCaptureCancelKey, true);
+      cancelListenerActive = false;
+    }
+    captureCancelled = false;
+  }
+
   // Reports page size, viewport size, pixel ratio and where the user was scrolled, so everything can be put back afterwards.
   function getMetrics() {
     const docEl = document.documentElement;
@@ -105,6 +131,7 @@
     );
 
     injectCaptureStyle();
+    startCancelGuard();
 
     // clientHeight excludes a horizontal scrollbar; stepping by innerHeight would
     // skip the rows hidden behind it on every frame.
@@ -130,12 +157,21 @@
   // Scrolls, waits, then hides pinned elements. The order matters: sticky headers only reveal
   // whether they are 'stuck' once the page has reached its new position.
   async function scrollToAndSettle(msg) {
+    if (captureCancelled) {
+      return {
+        ok: true,
+        cancelled: true,
+        actualX: window.scrollX || window.pageXOffset || 0,
+        actualY: window.scrollY || window.pageYOffset || 0,
+      };
+    }
     window.scrollTo(msg.x || 0, msg.y || 0);
     await waitFramesAndDelay(70);
     setPinnedHidden(Boolean(msg.hideFixed), Boolean(msg.hideBottomFixed));
     await waitFramesAndDelay(30);
     return {
       ok: true,
+      cancelled: captureCancelled,
       actualX: window.scrollX || window.pageXOffset || 0,
       actualY: window.scrollY || window.pageYOffset || 0,
     };
@@ -143,6 +179,7 @@
 
   // Cleanup crew: unhides everything, removes our style tag and scrolls the user back to where they were.
   function restorePage(msg) {
+    stopCancelGuard();
     const pinned = document.querySelectorAll(`[${HIDE_ATTR}]`);
     for (let i = 0; i < pinned.length; i += 1) {
       pinned[i].removeAttribute(HIDE_ATTR);

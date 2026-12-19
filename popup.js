@@ -288,6 +288,12 @@
         btnFull.className = 'cap-btn';
         btnFull.textContent = t('kit_capFull');
 
+        const btnLoaded = document.createElement('button');
+        btnLoaded.type = 'button';
+        btnLoaded.className = 'cap-btn';
+        btnLoaded.textContent = t('kit_capLoaded');
+        btnLoaded.title = t('kit_capLoadedTip');
+
         const btnVisible = document.createElement('button');
         btnVisible.type = 'button';
         btnVisible.className = 'cap-btn';
@@ -298,19 +304,20 @@
         btnRegion.className = 'cap-btn';
         btnRegion.textContent = t('kit_capRegion');
 
-        const allCapBtns = [btnFull, btnVisible, btnRegion];
+        const allCapBtns = [btnFull, btnLoaded, btnVisible, btnRegion];
         btnFull.addEventListener('click', () => handleQuickCapture('full', allCapBtns));
+        btnLoaded.addEventListener('click', () => handleQuickCapture('loaded', allCapBtns));
         btnVisible.addEventListener('click', () => handleQuickCapture('visible', allCapBtns));
         btnRegion.addEventListener('click', () => handleQuickCapture('region', allCapBtns));
 
-        capActions.append(btnFull, btnVisible, btnRegion);
+        capActions.append(btnFull, btnLoaded, btnVisible, btnRegion);
         card.appendChild(capActions);
 
         // The shortcut lives in each button's tooltip, and the tip points at the right-click menu.
         if (api.commands) {
           api.commands.getAll((list) => {
             for (const { name, shortcut } of list || []) {
-              const btn = { 'capture-full': btnFull, 'capture-visible': btnVisible, 'capture-region': btnRegion }[name];
+              const btn = { 'capture-full': btnFull, 'capture-loaded': btnLoaded, 'capture-visible': btnVisible, 'capture-region': btnRegion }[name];
               if (btn && shortcut) btn.title = shortcut;
             }
           });

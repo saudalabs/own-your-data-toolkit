@@ -679,8 +679,8 @@
       if (messages.length > 0) return { title, messages };
     }
 
-    // 2) Conversation turn articles (2025/2026 ChatGPT & Projects)
-    const turns = Array.from(document.querySelectorAll('article[data-testid^="conversation-turn"], section[data-testid^="conversation-turn"], main article'));
+    // 2) Conversation turn containers (2025/2026 ChatGPT & Projects)
+    const turns = Array.from(document.querySelectorAll('article[data-testid^="conversation-turn"], section[data-testid^="conversation-turn"], div[data-testid^="conversation-turn"], main article'));
     if (turns.length > 0) {
       turns.forEach((turn, idx) => {
         const turnAttr = (turn.getAttribute('data-turn') || '').toLowerCase();
@@ -956,15 +956,24 @@
       font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
       font-size: 12.5px;
       font-weight: 700;
-      padding: 6px 12px;
+      height: 34px;
+      padding: 0 12px;
       border-radius: 999px;
       cursor: pointer;
       display: inline-flex;
       align-items: center;
+      justify-content: center;
+      align-self: center;
+      vertical-align: middle;
+      flex-shrink: 0;
+      box-sizing: border-box;
+      position: relative;
+      z-index: 2;
+      pointer-events: auto;
       gap: 6px;
-      margin: 0 8px;
+      margin: 0 6px;
       white-space: nowrap;
-      line-height: 1.25;
+      line-height: 1;
       box-shadow: 0 2px 10px rgba(79, 70, 229, 0.35);
       transition: transform 0.12s ease, filter 0.14s ease;
     }
@@ -1556,6 +1565,35 @@
   }
 
   // ---------- Tab 2: All Chats (Search & Batch Export in 1 Tab!) ----------
+  // Infers a Project / Gem / Notebook label from a sidebar link's URL or nearest section heading.
+  function detectSidebarGroup(linkEl, href, platformId) {
+    if (platformId === 'gemini') {
+      const gemMatch = href.match(/\/gem\/([^/?#]+)/i);
+      if (gemMatch) {
+        return `Gem (${decodeURIComponent(gemMatch[1]).slice(0, 12)})`;
+      }
+      const nbMatch = href.match(/\/notebook\/([^/?#]+)/i);
+      if (nbMatch) {
+        return `Notebook (${decodeURIComponent(nbMatch[1]).slice(0, 12)})`;
+      }
+    }
+    const projMatch = href.match(/\/(?:g\/g-p-[a-f0-9]+-([^/]+)|projects?\/([^/?#]+))/i);
+    if (projMatch) {
+      const raw = projMatch[1] || projMatch[2] || '';
+      if (raw) return decodeURIComponent(raw).replace(/-/g, ' ').slice(0, 32);
+    }
+    // Check nearest ancestor section heading inside the sidebar (Gems, Notebooks, Folders, Projects)
+    const section = linkEl.closest('section, [role="region"], mat-expansion-panel, .gems-list, .conversation-items-container');
+    if (section) {
+      const heading = section.querySelector('h2, h3, [role="heading"], .title, .section-header, mat-panel-title');
+      const hTxt = (heading && heading.textContent || '').trim();
+      if (hTxt && hTxt.length >= 2 && hTxt.length <= 40 && !/^(recent|recentes|chats|conversas)$/i.test(hTxt)) {
+        return hTxt;
+      }
+    }
+    return 'General';
+  }
+
   // Fills the 'All Chats' tab: by API on ChatGPT and Claude, by scanning sidebar links elsewhere.
   async function loadAllChatsList(append = false) {
     const platform = detectPlatform();
@@ -1563,19 +1601,35 @@
       // Fallback: collect visible sidebar chat links for Gemini / Grok / Perplexity
       const seen = new Set();
       const found = [];
-      document.querySelectorAll('nav a[href], aside a[href]').forEach((a) => {
+      const selector = platform.id === 'gemini'
+        ? 'nav a[href], aside a[href], bard-sidenav a[href], conversations-list a[href], mat-nav-list a[href], a[href*="/app/"], a[href*="/gem/"], a[href*="/notebook/"]'
+        : 'nav a[href], aside a[href]';
+      document.querySelectorAll(selector).forEach((a) => {
         const href = a.getAttribute('href') || '';
-        if (!/(\/app\/|\/chat\/|\/search\/|\/c\/|\/i\/grok)/i.test(href)) return;
-        const full = href.startsWith('http') ? href : `${location.origin}${href}`;
+        if (!/(\/app\/|\/gem\/|\/notebook\/|\/chat\/|\/search\/|\/c\/|\/i\/grok)/i.test(href)) return;
+        let full = href;
+        try { full = new URL(href, location.origin).href; } catch (_) {
+          full = href.startsWith('http') ? href : `${location.origin}${href}`;
+        }
         if (seen.has(full)) return;
+        const label = (a.getAttribute('aria-label') || a.textContent || '').replace(/\s+/g, ' ').trim();
+        if (label.length < 2) return;
         seen.add(full);
-        const t = (a.textContent || '').trim();
-        if (t.length < 2) return;
-        found.push({ id: full, title: t.slice(0, 90), updated: t('ai_sidebar'), url: full, sidebarOnly: true });
+        const project = detectSidebarGroup(a, href, platform.id);
+        found.push({
+          id: full,
+          title: label.slice(0, 90),
+          project,
+          updated: t('ai_sidebar'),
+          url: full,
+          sidebarOnly: true,
+        });
       });
       allChats = found;
-      batchStatus = t('ai_batch_unsupported');
-      renderAllChatsList();
+      batchStatus = found.length
+        ? t('ai_batch_sidebar_loaded', found.length, platform.name)
+        : t('ai_batch_unsupported');
+      renderAllTab();
       return;
     }
 
@@ -1777,10 +1831,10 @@
       renderAllChatsList();
     };
 
-    // Project folder filter dropdown
+    // Project / Gem / Notebook folder filter dropdown
     const projects = Array.from(new Set(allChats.map((c) => c.project || 'General'))).sort();
     let projSelect = null;
-    if (projects.length > 1) {
+    if (projects.length > 1 || (platform.id === 'gemini' && allChats.length > 0)) {
       projSelect = el('select', 'ai-ce-select');
       projSelect.title = t('ai_filter_project_tip');
       const optAll = el('option', '', t('ai_all_projects', allChats.length));
@@ -1865,6 +1919,9 @@
     } else if (platform.id === 'chatgpt') {
       const moreBtn = makeBtn('+50', '', t('ai_more_title'), t('ai_more_body'), () => loadAllChatsList(true));
       btnGroup.appendChild(moreBtn);
+    } else if (!platform.supportsBatchApi) {
+      const rescanBtn = makeBtn(t('ai_rescan_sidebar'), '', t('ai_rescan_sidebar_tip'), t('ai_rescan_sidebar_tip'), () => loadAllChatsList(false));
+      btnGroup.appendChild(rescanBtn);
     }
 
     if (projSelect) controlsBar.append(search, projSelect, thinkLbl, btnGroup);
@@ -1911,6 +1968,8 @@
           else selectedChatIds.add(c.id);
           renderAllTab();
         };
+      } else {
+        row.onclick = () => { window.open(c.url, '_blank', 'noopener,noreferrer'); };
       }
 
       row.appendChild(el('div', 'ai-ce-chat-title', c.title));
@@ -1944,13 +2003,26 @@
     }
   }
 
-  // Re-reads the open conversation and redraws.
+  // Re-reads the open conversation and redraws (never lets an exception hang the loading state).
   async function loadCurrentChat() {
     isLoadingCurrent = true;
     renderCurrentMessages();
-    convData = await extractCurrentConversation();
-    isLoadingCurrent = false;
-    renderCurrentMessages();
+    try {
+      convData = await extractCurrentConversation();
+    } catch (err) {
+      const platform = detectPlatform();
+      convData = {
+        platform,
+        title: document.title || `${platform.name} Conversation`,
+        url: location.href,
+        exportedAt: new Date().toISOString(),
+        messages: [],
+      };
+      setHelp(t('ai_err_extract_title'), (err && err.message) ? err.message : t('ai_err_extract_body'));
+    } finally {
+      isLoadingCurrent = false;
+      renderCurrentMessages();
+    }
   }
 
   // Creates the dialog once and keeps it hidden until needed.
@@ -2027,11 +2099,14 @@
   // ---------- Native Placement (ChatGPT Top-Right, Claude Top-Right + Left Sidebar!) ----------
   // Looks for the site's own Share button near the top right, so ours can sit politely beside it. Matches English and Portuguese labels.
   function findShareButton() {
-    const candidates = Array.from(document.querySelectorAll('header button, [role="banner"] button, main button'));
+    const direct = document.querySelector('button[data-testid="share-chat-button"], #conversation-header-actions button[data-testid*="share" i]');
+    if (direct && direct.getBoundingClientRect().width > 0) return direct;
+
+    const candidates = Array.from(document.querySelectorAll('header button, [role="banner"] button, #conversation-header-actions button, main button'));
     for (const b of candidates) {
       const rect = b.getBoundingClientRect();
-      // Must be in top 80px and right half of viewport
-      if (rect.width === 0 || rect.top > 85 || rect.left < window.innerWidth * 0.45) continue;
+      // Must be in top 90px and right half of viewport
+      if (rect.width === 0 || rect.top > 90 || rect.left < window.innerWidth * 0.4) continue;
       const label = ((b.getAttribute('aria-label') || '') + ' ' + (b.textContent || '') + ' ' + (b.getAttribute('data-testid') || '')).toLowerCase();
       if (/share|compartilhar/.test(label)) {
         return b;
@@ -2043,19 +2118,30 @@
   // Puts the Export button next to Share. Returns true when it is in place, which also hides the floating pill.
   function mountHeaderExportButton() {
     const existing = document.getElementById('ai-ce-header-btn');
-    if (existing && existing.isConnected && existing.getClientRects().length > 0) return true;
+    if (existing && existing.isConnected) {
+      const er = existing.getBoundingClientRect();
+      if (er.width > 0 && er.height > 0 && er.top >= 0 && er.top < 110) return true;
+    }
     const platform = detectPlatform();
     let anchorParent = null;
     let insertBeforeNode = null;
 
     const shareBtn = findShareButton();
-    if (shareBtn && shareBtn.parentElement) {
+    if (platform.id === 'chatgpt') {
+      const actionsBar = document.getElementById('conversation-header-actions');
+      if (actionsBar) {
+        anchorParent = actionsBar;
+        if (shareBtn && shareBtn.parentElement === actionsBar) insertBeforeNode = shareBtn;
+        else if (actionsBar.firstElementChild) insertBeforeNode = actionsBar.firstElementChild;
+      }
+    }
+    if (!anchorParent && shareBtn && shareBtn.parentElement) {
       anchorParent = shareBtn.parentElement;
       insertBeforeNode = shareBtn;
-    } else if (platform.id === 'chatgpt') {
-      const hdr = document.querySelector('main header, header#page-header');
+    } else if (!anchorParent && platform.id === 'chatgpt') {
+      const hdr = document.querySelector('main header, header#page-header, [data-testid="page-header"]');
       if (hdr && hdr.lastElementChild) anchorParent = hdr.lastElementChild;
-    } else if (platform.id === 'gemini') {
+    } else if (!anchorParent && platform.id === 'gemini') {
       const topBar = document.querySelector('header .right-section, top-bar-actions');
       if (topBar) anchorParent = topBar;
     }
@@ -2070,11 +2156,15 @@
       btn.type = 'button';
       btn.title = t('ai_header_btn_tip');
       btn.append(el('span', 'ai-ce-header-dot'), el('span', '', t('ai_export_chat')));
-      btn.onclick = (e) => {
+      btn.addEventListener('click', (e) => {
         e.preventDefault();
         e.stopPropagation();
-        openModal('current');
-      };
+        try {
+          openModal('current');
+        } catch (err) {
+          console.error('[AI Chat Exporter] Failed to open modal:', err);
+        }
+      }, true);
     }
     if (btn.parentElement !== anchorParent) {
       if (insertBeforeNode && insertBeforeNode.parentElement === anchorParent) {

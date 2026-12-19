@@ -66,7 +66,7 @@
     "message": "100% gratuito e local, da SaudaLabs · Sem rastreio"
   },
   "kit_footerLink": {
-    "message": "Apoie ou sugira o próximo módulo ↗"
+    "message": "Apoie ou peça recurso novo, ajuste ou app novo ↗"
   },
   "kit_subInstagram": {
     "message": "Ordene perfis por curtidas, comentários e views · CSV/JSON"
@@ -177,10 +177,10 @@
     "message": "Modo de visualização ativo — escolha Desfocar, Destacar ou Caixa vermelha para anotar."
   },
   "fpc_kofiText": {
-    "message": "100% gratuito e de código aberto, da SaudaLabs — se isto poupou seu tempo, pague um café ou peça um recurso no Ko-fi ☕"
+    "message": "100% gratuito e de código aberto, da SaudaLabs — se isto poupou seu tempo, apoie ou peça recurso novo, ajuste ou app novo no Ko-fi ☕"
   },
   "fpc_kofiLink": {
-    "message": "Apoie no Ko-fi ↗"
+    "message": "Apoie ou peça recurso novo, ajuste ou app novo ↗"
   },
   "fpc_toastUndo": {
     "message": "Última edição desfeita"
@@ -270,16 +270,16 @@
     "message": "☕ 100% grátis, aberto e privado (SaudaLabs)"
   },
   "ai_kofi_text": {
-    "message": "Economizou tempo ou quer um recurso novo? Apoie o desenvolvimento independente no Ko-fi."
+    "message": "Economizou tempo ou quer um recurso novo, ajuste ou app novo? Apoie o desenvolvimento independente no Ko-fi."
   },
   "ai_kofi_support": {
-    "message": "☕ Apoie no Ko-fi ↗"
+    "message": "☕ Apoie ou peça recurso novo, ajuste ou app novo ↗"
   },
   "ai_footer_local": {
     "message": "100% local no seu navegador · Nenhum dado coletado"
   },
   "ai_footer_support": {
-    "message": "☕ Apoie ou peça recursos no Ko-fi ↗"
+    "message": "☕ Apoie ou peça recurso novo, ajuste ou app novo no Ko-fi ↗"
   },
   "ai_flash_copied": {
     "message": "Copiado!"
@@ -505,10 +505,10 @@
     }
   },
   "ai_filter_project_tip": {
-    "message": "Filtrar chats pela pasta do projeto"
+    "message": "Filtrar chats por Projeto, Gem ou Notebook"
   },
   "ai_all_projects": {
-    "message": "Todos os projetos ($p1$)",
+    "message": "Todos os projetos / Gems ($p1$)",
     "placeholders": {
       "p1": {
         "content": "$1"
@@ -709,10 +709,10 @@
     "message": "☕ 100% grátis, aberto e privado, feito por um criador independente (SaudaLabs)"
   },
   "yt_kofiText": {
-    "message": "Economizou tempo ou quer um recurso novo ou um ajuste sob medida? Diga oi ou apoie o desenvolvimento no Ko-fi."
+    "message": "Economizou tempo ou quer um recurso novo, ajuste ou app novo? Diga oi ou apoie o desenvolvimento no Ko-fi."
   },
   "yt_kofiSupport": {
-    "message": "☕ Apoie ou peça no Ko-fi ↗"
+    "message": "☕ Apoie ou peça recurso novo, ajuste ou app novo ↗"
   },
   "yt_kofiDismiss": {
     "message": "Dispensar o cartão de apoio"
@@ -721,7 +721,7 @@
     "message": "100% local no seu navegador · Nenhum dado coletado"
   },
   "yt_kofiSupportMini": {
-    "message": "☕ Apoie ou peça recursos no Ko-fi ↗"
+    "message": "☕ Apoie ou peça recurso novo, ajuste ou app novo no Ko-fi ↗"
   },
   "yt_badge": {
     "message": "100% local · Sem rastreamento"
@@ -838,7 +838,7 @@
     "message": "Bookmarks Search & Export for X"
   },
   "x_kofiSupportMini": {
-    "message": "☕ Apoie ou peça recursos no Ko-fi ↗"
+    "message": "☕ Apoie ou peça recurso novo, ajuste ou app novo no Ko-fi ↗"
   },
   "x_statusHint": {
     "message": "Clique em \"Rolar e coletar\" para capturar todos os seus itens salvos aqui no navegador."
@@ -943,10 +943,10 @@
     "message": "☕ 100% grátis, aberto e privado, feito por um criador independente (SaudaLabs)"
   },
   "x_kofiText": {
-    "message": "Economizou tempo ou quer um recurso novo ou um ajuste sob medida? Diga oi ou apoie o desenvolvimento no Ko-fi."
+    "message": "Economizou tempo ou quer um recurso novo, ajuste ou app novo? Diga oi ou apoie o desenvolvimento no Ko-fi."
   },
   "x_kofiSupport": {
-    "message": "☕ Apoie ou peça no Ko-fi ↗"
+    "message": "☕ Apoie ou peça recurso novo, ajuste ou app novo ↗"
   },
   "x_kofiDismiss": {
     "message": "Dispensar o cartão de apoio"
@@ -1231,10 +1231,10 @@
     "message": "☕ 100% grátis e privado — feito por um criador independente"
   },
   "ig_kofi_text": {
-    "message": "Economizou tempo ou quer um recurso novo ou um ajuste? Dê um oi ou apoie o desenvolvimento no Ko-fi."
+    "message": "Economizou tempo ou quer um recurso novo, ajuste ou app novo? Dê um oi ou apoie o desenvolvimento no Ko-fi."
   },
   "ig_kofi_link": {
-    "message": "☕ Apoiar ou pedir no Ko-fi ↗"
+    "message": "☕ Apoie ou peça recurso novo, ajuste ou app novo ↗"
   },
   "ig_kofi_dismiss": {
     "message": "Dispensar o cartão de apoio"
@@ -1243,7 +1243,7 @@
     "message": "100% local no seu navegador · Nenhum dado coletado"
   },
   "ig_footer_support": {
-    "message": "☕ Apoiar ou pedir recursos no Ko-fi ↗"
+    "message": "☕ Apoie ou peça recurso novo, ajuste ou app novo no Ko-fi ↗"
   },
   "ig_start_title": {
     "message": "Analisar os posts mais populares de @$1"
@@ -1493,5 +1493,152 @@
   },
   "fpc_popVisibleTitle": {
     "message": "Capturar área visível"
+  },
+  "ig_btn_load_more": {
+    "message": "Carregar +$1"
+  },
+  "ig_btn_load_more_all": {
+    "message": "Carregar o resto"
+  },
+  "ig_btn_fresh_title": {
+    "message": "Recomeçar do zero"
+  },
+  "ig_status_resuming": {
+    "message": "Retomando de $1 até $2 posts de @$3…"
+  },
+  "ig_status_reused": {
+    "message": "Mostrando os $1 posts já carregados (sem reescanear)."
+  },
+  "ig_status_all_already": {
+    "message": "Todos os $1 posts disponíveis neste perfil já estão carregados."
+  },
+  "ai_popup_intro": {
+    "message": "Abra qualquer conversa de IA para exportar em Markdown, TXT, JSON ou HTML para impressão, ou junte vários chats em um pacote local:"
+  },
+  "ai_popup_tip_button": {
+    "message": "Clique em **Exportar chat** na barra do canto superior direito"
+  },
+  "ai_popup_tip_menu": {
+    "message": "Ou no menu **•••** da conversa"
+  },
+  "ai_popup_tip_icon": {
+    "message": "Ou clique neste ícone da barra de ferramentas com um chat aberto"
+  },
+  "ai_popup_indie": {
+    "message": "☕ SaudaLabs · Independente"
+  },
+  "ai_popup_support": {
+    "message": "☕ Apoie ou peça recurso novo, ajuste ou app novo ↗"
+  },
+  "ai_batch_sidebar_loaded": {
+    "message": "$1 chats encontrados na barra lateral do $2. Filtre por Projeto/Gem ou clique para abrir e exportar."
+  },
+  "ai_rescan_sidebar": {
+    "message": "↻ Reexaminar"
+  },
+  "ai_rescan_sidebar_tip": {
+    "message": "Role a barra lateral para carregar mais chats/Gems/Notebooks e clique aqui para atualizar."
+  },
+  "ai_err_extract_title": {
+    "message": "Não foi possível ler o chat"
+  },
+  "ai_err_extract_body": {
+    "message": "Tente recarregar a página ou rolar a conversa e depois clique em Atualizar."
+  },
+  "x_popupSub": {
+    "message": "100% local e aberto · Nenhum dado coletado"
+  },
+  "x_popupIntro": {
+    "message": "Abra a página de Itens salvos / Histórico do X para coletar, pesquisar, filtrar e exportar seus posts salvos:"
+  },
+  "x_popupItem1": {
+    "message": "Funciona em **x.com/i/history** (Salvos / Curtidas) e em **x.com/i/bookmarks**"
+  },
+  "x_popupItem2": {
+    "message": "Clique neste ícone da barra ou no botão **Exportar itens salvos** no X"
+  },
+  "x_popupItem3": {
+    "message": "Exporte para CSV, JSON ou Markdown, 100% offline"
+  },
+  "x_popupOpen": {
+    "message": "Abrir Itens salvos / Histórico do X ↗"
+  },
+  "x_popupKofi": {
+    "message": "☕ Apoie ou peça recurso novo, ajuste ou app novo ↗"
+  },
+  "x_popupIndie": {
+    "message": "☕ SaudaLabs · Indie"
+  },
+  "x_statusNoneFound": {
+    "message": "Nenhum card de item salvo foi detectado aqui. Confira se a aba de Salvos está aberta e visível e tente de novo."
+  },
+  "fpc_popSubtitle": {
+    "message": "PNG, JPG e PDF · Editor de desfoque grátis"
+  },
+  "fpc_popPrivacy": {
+    "message": "Só acessa a aba que você captura · 100% local"
+  },
+  "fpc_popFullDesc": {
+    "message": "Rola sozinho, esconde cabeçalhos fixos e junta tudo"
+  },
+  "fpc_popLoadedTitle": {
+    "message": "Capturar carregado até agora"
+  },
+  "fpc_popLoadedDesc": {
+    "message": "Trava na altura já carregada — ideal para sites com rolagem infinita (X/Twitter)"
+  },
+  "fpc_popVisibleDesc": {
+    "message": "Print instantâneo da tela com 1 clique"
+  },
+  "fpc_popRegionDesc": {
+    "message": "Arraste uma caixa em qualquer parte da tela"
+  },
+  "fpc_popFooter": {
+    "message": "Sem rastreio · Sem paywall · Por SaudaLabs"
+  },
+  "fpc_popKofi": {
+    "message": "Apoie ou peça recurso novo, ajuste ou app novo no Ko-fi ☕"
+  },
+  "fpc_popStatusFull": {
+    "message": "Rolando e juntando a página… mantenha esta aba aberta (Esc para parar)."
+  },
+  "fpc_popStatusLoaded": {
+    "message": "Capturando o que já carregou… mantenha esta aba aberta (Esc para parar)."
+  },
+  "fpc_popStatusVisible": {
+    "message": "Capturando a área visível…"
+  },
+  "fpc_popStatusRegion": {
+    "message": "Abrindo o seletor de região na página…"
+  },
+  "yt_popupSub": {
+    "message": "100% local · Nenhum dado coletado"
+  },
+  "yt_popupIntro": {
+    "message": "Abra qualquer vídeo do YouTube para pesquisar, copiar e baixar a transcrição:"
+  },
+  "yt_popupItem1": {
+    "message": "Clique em **Transcrição** abaixo do vídeo (ao lado de Gostei / Compartilhar)"
+  },
+  "yt_popupItem2": {
+    "message": "Ou clique no ícone **CC+** na barra do player do vídeo"
+  },
+  "yt_popupItem3": {
+    "message": "Ou clique neste ícone da barra enquanto assiste a um vídeo"
+  },
+  "yt_popupOpen": {
+    "message": "Abrir o YouTube ↗"
+  },
+  "yt_popupKofi": {
+    "message": "☕ Apoie ou peça recurso novo, ajuste ou app novo ↗"
+  },
+  "yt_popupIndie": {
+    "message": "☕ SaudaLabs · Indie"
+  },
+  "kit_capLoaded": {
+    "message": "Carregado"
+  },
+  "kit_capLoadedTip": {
+    "message": "Trava na altura já carregada — ideal para sites com rolagem infinita (X/Twitter)"
   }
 }

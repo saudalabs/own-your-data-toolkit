@@ -278,8 +278,9 @@
   }
 
   // Full-page mode: measure the page, scroll down one screen at a time, screenshot each stop.
-  // The editor stitches the frames together later: they simply sit one below the other.
-  async function captureFullPage(tab) {
+  // When lockHeight is true ('loaded' mode for infinite-scroll feeds like X/Twitter), initialHeight
+  // is locked before scrolling begins so dynamic appends never turn the capture into an endless loop.
+  async function captureFullPage(tab, { lockHeight = false } = {}) {
     if (isRestrictedUrl(tab.url)) {
       throw new Error(t('fpc_errRestrictedFull'));
     }
@@ -291,6 +292,7 @@
     }
 
     const m = metricsRes.metrics;
+    const initialHeight = m.scrollHeight;
     const dpr = m.dpr || 1;
     // Visible content height per frame (excludes horizontal scrollbar).
     const stepH = Math.max(1, m.clientH || m.viewportH);
@@ -298,8 +300,8 @@
     const maxCssHeight = Math.max(m.viewportH, Math.floor(maxCanvasHeightPx / dpr));
     // Anything beyond the canvas limit is cut off, and the editor shows a banner
     // saying so (no silent haircuts).
-    const effectiveHeight = Math.min(m.scrollHeight, maxCssHeight);
-    const truncated = m.scrollHeight > maxCssHeight;
+    const effectiveHeight = Math.min(initialHeight, maxCssHeight);
+    const truncated = initialHeight > maxCssHeight;
     const estimatedSteps = Math.max(1, Math.ceil(effectiveHeight / stepH));
 
     const frames = [];
@@ -311,7 +313,7 @@
       // until the sun burns out. The first frame hides only bottom bars (cookie banners);
       // later frames hide every fixed header, or it would repeat in each slice.
       for (let step = 0; step < 80; step += 1) {
-        const maxValidScrollY = Math.max(0, m.scrollHeight - stepH);
+        const maxValidScrollY = Math.max(0, (lockHeight ? effectiveHeight : initialHeight) - stepH);
         const targetY = Math.min(y, maxValidScrollY);
 
         setBadge(`${Math.min(step + 1, estimatedSteps)}/${estimatedSteps}`);
@@ -323,6 +325,11 @@
           hideFixed: step > 0,
           hideBottomFixed: step === 0 && estimatedSteps > 1,
         });
+
+        // User pressed Esc: stop cleanly and keep whatever frames we already captured.
+        if (scrollRes && scrollRes.cancelled && frames.length > 0) {
+          break;
+        }
 
         const actualY = scrollRes && typeof scrollRes.actualY === 'number' ? scrollRes.actualY : targetY;
         const actualX = scrollRes && typeof scrollRes.actualX === 'number' ? scrollRes.actualX : 0;
@@ -336,7 +343,7 @@
         const dataUrl = await captureVisiblePaced(tab.windowId);
         frames.push({ dataUrl, actualX, actualY });
 
-        if (actualY + stepH >= effectiveHeight) {
+        if (actualY + stepH >= effectiveHeight || (lockHeight && targetY >= maxValidScrollY)) {
           break;
         }
         y = actualY + stepH;
@@ -362,7 +369,7 @@
     const id = `cap_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
     await openEditorWithPayload({
       id,
-      mode: 'full',
+      mode: lockHeight ? 'loaded' : 'full',
       title: m.title || tab.title || 'full-page-capture',
       url: m.url || tab.url || '',
       frames,
@@ -373,6 +380,7 @@
         viewportH: m.viewportH,
         dpr,
         truncated,
+        lockedHeight: lockHeight ? initialHeight : null,
         maxCanvasHeightPx,
       },
       createdAt: Date.now(),
@@ -421,7 +429,8 @@
       const tab = await resolveTargetTab(tabId);
       if (mode === 'visible') return await captureVisibleArea(tab);
       if (mode === 'region') return await startRegionCapture(tab);
-      if (mode === 'full') return await captureFullPage(tab);
+      if (mode === 'loaded') return await captureFullPage(tab, { lockHeight: true });
+      if (mode === 'full') return await captureFullPage(tab, { lockHeight: false });
       throw new Error(t('fpc_errUnknownMode', mode));
     } finally {
       capturing = false;
@@ -431,7 +440,7 @@
   // ---------- Right-click menu and keyboard shortcuts ----------
   // Two ways to capture without hunting for the toolbar icon, and neither takes any room on the page.
   // Both count as a user gesture, so activeTab is still the only page access we need.
-  const MODE_TITLES = { full: 'fpc_popFullTitle', visible: 'fpc_popVisibleTitle', region: 'fpc_popRegionTitle' };
+  const MODE_TITLES = { full: 'fpc_popFullTitle', loaded: 'fpc_popLoadedTitle', visible: 'fpc_popVisibleTitle', region: 'fpc_popRegionTitle' };
   const MENU_PAGES = ['http://*/*', 'https://*/*', 'file:///*'];
   let menuQueue = Promise.resolve();
 

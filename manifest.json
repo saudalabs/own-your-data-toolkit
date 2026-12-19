@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Own Your Data – SaudaLabs Toolkit",
-  "version": "0.3.0",
+  "version": "0.3.1",
   "description": "__MSG_kit_extDescription__",
   "default_locale": "en",
   "icons": {
@@ -49,6 +49,12 @@
         "default": "Alt+Shift+1"
       },
       "description": "__MSG_fpc_popFullTitle__"
+    },
+    "capture-loaded": {
+      "suggested_key": {
+        "default": "Alt+Shift+4"
+      },
+      "description": "__MSG_fpc_popLoadedTitle__"
     },
     "capture-visible": {
       "suggested_key": {

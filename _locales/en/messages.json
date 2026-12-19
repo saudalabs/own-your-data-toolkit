@@ -66,7 +66,7 @@
     "message": "100% free & local by SaudaLabs · Zero tracking"
   },
   "kit_footerLink": {
-    "message": "Support or request the next module ↗"
+    "message": "Support or request a new feature, tweak, or new app ↗"
   },
   "kit_subInstagram": {
     "message": "Sort profiles by likes, comments & views · CSV/JSON"
@@ -177,10 +177,10 @@
     "message": "View mode active — switch to Blur, Highlight, or Red Box to annotate."
   },
   "fpc_kofiText": {
-    "message": "100% free & open source by SaudaLabs — if this saved you time, buy a coffee or request a feature on Ko-fi ☕"
+    "message": "100% free & open source by SaudaLabs — if this saved you time, buy a coffee or request a new feature, tweak, or new app on Ko-fi ☕"
   },
   "fpc_kofiLink": {
-    "message": "Support on Ko-fi ↗"
+    "message": "Support or request a new feature, tweak, or new app ↗"
   },
   "fpc_toastUndo": {
     "message": "Undid last edit"
@@ -270,16 +270,16 @@
     "message": "☕ 100% free, open & private (SaudaLabs)"
   },
   "ai_kofi_text": {
-    "message": "Saved you time or want a feature? Support indie development on Ko-fi."
+    "message": "Saved you time, or want a new feature, tweak, or new app? Support indie development on Ko-fi."
   },
   "ai_kofi_support": {
-    "message": "☕ Support on Ko-fi ↗"
+    "message": "☕ Support or request a new feature, tweak, or new app ↗"
   },
   "ai_footer_local": {
     "message": "100% local in your browser · Zero data collected"
   },
   "ai_footer_support": {
-    "message": "☕ Support or request features on Ko-fi ↗"
+    "message": "☕ Support or request a new feature, tweak, or new app on Ko-fi ↗"
   },
   "ai_flash_copied": {
     "message": "Copied!"
@@ -505,10 +505,10 @@
     }
   },
   "ai_filter_project_tip": {
-    "message": "Filter chats by Project folder"
+    "message": "Filter chats by Project, Gem, or Notebook folder"
   },
   "ai_all_projects": {
-    "message": "All Projects ($p1$)",
+    "message": "All Projects / Gems ($p1$)",
     "placeholders": {
       "p1": {
         "content": "$1"
@@ -709,10 +709,10 @@
     "message": "☕ 100% free, open & private — built by an indie maker (SaudaLabs)"
   },
   "yt_kofiText": {
-    "message": "Saved you time, or want a feature / custom tweak? Say hi or support development on Ko-fi."
+    "message": "Saved you time, or want a new feature, tweak, or new app? Say hi or support development on Ko-fi."
   },
   "yt_kofiSupport": {
-    "message": "☕ Support or Request on Ko-fi ↗"
+    "message": "☕ Support or request a new feature, tweak, or new app ↗"
   },
   "yt_kofiDismiss": {
     "message": "Dismiss support card"
@@ -721,7 +721,7 @@
     "message": "100% local in your browser · Zero data collected"
   },
   "yt_kofiSupportMini": {
-    "message": "☕ Support or request features on Ko-fi ↗"
+    "message": "☕ Support or request a new feature, tweak, or new app on Ko-fi ↗"
   },
   "yt_badge": {
     "message": "100% Local · No Tracking"
@@ -838,7 +838,7 @@
     "message": "Bookmarks Search & Export for X"
   },
   "x_kofiSupportMini": {
-    "message": "☕ Support or request features on Ko-fi ↗"
+    "message": "☕ Support or request a new feature, tweak, or new app on Ko-fi ↗"
   },
   "x_statusHint": {
     "message": "Click \"Auto-Scroll & Collect\" to capture all your bookmarks locally."
@@ -943,10 +943,10 @@
     "message": "☕ 100% free, open & private — built by an indie maker (SaudaLabs)"
   },
   "x_kofiText": {
-    "message": "Saved you time, or want a feature / custom tweak? Say hi or support development on Ko-fi."
+    "message": "Saved you time, or want a new feature, tweak, or new app? Say hi or support development on Ko-fi."
   },
   "x_kofiSupport": {
-    "message": "☕ Support or Request on Ko-fi ↗"
+    "message": "☕ Support or request a new feature, tweak, or new app ↗"
   },
   "x_kofiDismiss": {
     "message": "Dismiss support card"
@@ -1231,10 +1231,10 @@
     "message": "☕ 100% free & private — built by an indie maker"
   },
   "ig_kofi_text": {
-    "message": "Saved you time, or want a feature / custom tweak? Say hi or support development on Ko-fi."
+    "message": "Saved you time, or want a new feature, tweak, or new app? Say hi or support development on Ko-fi."
   },
   "ig_kofi_link": {
-    "message": "☕ Support or Request on Ko-fi ↗"
+    "message": "☕ Support or request a new feature, tweak, or new app ↗"
   },
   "ig_kofi_dismiss": {
     "message": "Dismiss support card"
@@ -1243,7 +1243,7 @@
     "message": "100% local in your browser · Zero data collected"
   },
   "ig_footer_support": {
-    "message": "☕ Support or request features on Ko-fi ↗"
+    "message": "☕ Support or request a new feature, tweak, or new app on Ko-fi ↗"
   },
   "ig_start_title": {
     "message": "Analyze @$1's top posts"
@@ -1493,5 +1493,152 @@
   },
   "fpc_popVisibleTitle": {
     "message": "Capture Visible Area"
+  },
+  "ig_btn_load_more": {
+    "message": "Load +$1 more"
+  },
+  "ig_btn_load_more_all": {
+    "message": "Load remaining"
+  },
+  "ig_btn_fresh_title": {
+    "message": "Restart scan from 0"
+  },
+  "ig_status_resuming": {
+    "message": "Resuming from $1 to $2 posts for @$3…"
+  },
+  "ig_status_reused": {
+    "message": "Showing the top $1 already-loaded posts (no re-scan needed)."
+  },
+  "ig_status_all_already": {
+    "message": "All $1 available posts on this profile are already loaded."
+  },
+  "ai_popup_intro": {
+    "message": "Open any AI conversation to export it to Markdown, TXT, JSON, or printable HTML — or collect multiple chats into a local Bundle:"
+  },
+  "ai_popup_tip_button": {
+    "message": "Click **Export Chat** in the top-right bar"
+  },
+  "ai_popup_tip_menu": {
+    "message": "Or inside the conversation **•••** menu"
+  },
+  "ai_popup_tip_icon": {
+    "message": "Or click this toolbar icon while a chat is open"
+  },
+  "ai_popup_indie": {
+    "message": "☕ SaudaLabs · Indie"
+  },
+  "ai_popup_support": {
+    "message": "☕ Support or request a new feature, tweak, or new app ↗"
+  },
+  "ai_batch_sidebar_loaded": {
+    "message": "Found $1 chats in $2 sidebar. Filter by Project/Gem or click a chat to open & export."
+  },
+  "ai_rescan_sidebar": {
+    "message": "↻ Rescan"
+  },
+  "ai_rescan_sidebar_tip": {
+    "message": "Scroll the sidebar to load more chats/Gems/Notebooks, then click here to refresh."
+  },
+  "ai_err_extract_title": {
+    "message": "Could not read chat"
+  },
+  "ai_err_extract_body": {
+    "message": "Try refreshing the page or scrolling the conversation, then click Refresh."
+  },
+  "x_popupSub": {
+    "message": "100% local & open · Zero data collected"
+  },
+  "x_popupIntro": {
+    "message": "Open your X Bookmarks / History page to collect, search, filter, and export your saved posts:"
+  },
+  "x_popupItem1": {
+    "message": "Works on **x.com/i/history** (Saved / Likes) and **x.com/i/bookmarks**"
+  },
+  "x_popupItem2": {
+    "message": "Click this toolbar icon or the **Export Bookmarks** button on X"
+  },
+  "x_popupItem3": {
+    "message": "Export to CSV, JSON, or Markdown 100% offline"
+  },
+  "x_popupOpen": {
+    "message": "Open X Bookmarks / History ↗"
+  },
+  "x_popupKofi": {
+    "message": "☕ Support or request a new feature, tweak, or new app ↗"
+  },
+  "x_popupIndie": {
+    "message": "☕ SaudaLabs · Indie"
+  },
+  "x_statusNoneFound": {
+    "message": "No bookmark cards detected on this view. Make sure Saved/Bookmarks is open and visible, then try again."
+  },
+  "fpc_popSubtitle": {
+    "message": "PNG, JPG & PDF · Free Blur Editor"
+  },
+  "fpc_popPrivacy": {
+    "message": "Only touches the tab you capture · 100% local"
+  },
+  "fpc_popFullDesc": {
+    "message": "Auto-scroll, hide sticky headers & stitch"
+  },
+  "fpc_popLoadedTitle": {
+    "message": "Capture loaded so far"
+  },
+  "fpc_popLoadedDesc": {
+    "message": "Locks current height — ideal for infinite-scroll sites (X/Twitter)"
+  },
+  "fpc_popVisibleDesc": {
+    "message": "Instant 1-click viewport screenshot"
+  },
+  "fpc_popRegionDesc": {
+    "message": "Drag crosshair box on any part of screen"
+  },
+  "fpc_popFooter": {
+    "message": "Zero tracking · No paywall · By SaudaLabs"
+  },
+  "fpc_popKofi": {
+    "message": "Support or request a new feature, tweak, or new app on Ko-fi ☕"
+  },
+  "fpc_popStatusFull": {
+    "message": "Scrolling & stitching page… please keep this tab open (Esc to stop)."
+  },
+  "fpc_popStatusLoaded": {
+    "message": "Capturing height loaded so far… please keep this tab open (Esc to stop)."
+  },
+  "fpc_popStatusVisible": {
+    "message": "Capturing visible viewport…"
+  },
+  "fpc_popStatusRegion": {
+    "message": "Opening crosshair selector on page…"
+  },
+  "yt_popupSub": {
+    "message": "100% local · Zero data collected"
+  },
+  "yt_popupIntro": {
+    "message": "Open any YouTube video to search, copy, and download its transcript:"
+  },
+  "yt_popupItem1": {
+    "message": "Click **Transcript** below the video (next to Like / Share)"
+  },
+  "yt_popupItem2": {
+    "message": "Or click the **CC+** icon inside the video player bar"
+  },
+  "yt_popupItem3": {
+    "message": "Or click this toolbar icon while watching a video"
+  },
+  "yt_popupOpen": {
+    "message": "Open YouTube ↗"
+  },
+  "yt_popupKofi": {
+    "message": "☕ Support or request a new feature, tweak, or new app ↗"
+  },
+  "yt_popupIndie": {
+    "message": "☕ SaudaLabs · Indie"
+  },
+  "kit_capLoaded": {
+    "message": "Loaded"
+  },
+  "kit_capLoadedTip": {
+    "message": "Locks current height — ideal for infinite-scroll sites (X/Twitter)"
   }
 }

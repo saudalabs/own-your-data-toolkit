@@ -1018,22 +1018,27 @@
       align-items: center;
       gap: 8px;
     }
-    .ig-tp-kofi-link {
+    #ig-tp-backdrop a.ig-tp-kofi-link,
+    #ig-tp-backdrop a.ig-tp-kofi-link:visited {
       text-decoration: none;
-      background: #29abe0;
-      color: #ffffff;
-      font-weight: 600;
+      background: #0b66a3;
+      color: #ffffff !important;
+      font-weight: 700;
       font-size: 12.5px;
-      padding: 7px 12px;
+      padding: 7px 13px;
       border-radius: 8px;
       display: inline-flex;
       align-items: center;
       gap: 5px;
       white-space: nowrap;
-      transition: filter 0.12s ease;
+      border: 1px solid #084e7d;
+      transition: background 0.12s ease, transform 0.12s ease;
     }
-    .ig-tp-kofi-link:hover {
-      filter: brightness(0.95);
+    #ig-tp-backdrop a.ig-tp-kofi-link:hover,
+    #ig-tp-backdrop a.ig-tp-kofi-link:focus-visible {
+      background: #084e7d;
+      color: #ffffff !important;
+      text-decoration: none;
     }
     .ig-tp-kofi-dismiss {
       appearance: none;
@@ -1058,12 +1063,14 @@
       gap: 10px;
       flex-wrap: wrap;
     }
-    .ig-tp-footer-mini a {
-      color: #29abe0;
+    #ig-tp-backdrop .ig-tp-footer-mini a,
+    #ig-tp-backdrop .ig-tp-footer-mini a:visited {
+      color: #0b66a3 !important;
       text-decoration: none;
-      font-weight: 600;
+      font-weight: 700;
     }
-    .ig-tp-footer-mini a:hover {
+    #ig-tp-backdrop .ig-tp-footer-mini a:hover {
+      color: #084e7d !important;
       text-decoration: underline;
     }
   `;
@@ -1101,6 +1108,12 @@
   let currentProfile = null;
   let scannedUsername = null;
   let posts = [];
+  // Incremental scan cache for the active profile so raising 50 -> 70 fetches only 20 more.
+  let scanCacheUsername = null;
+  let scanCachePosts = [];
+  let scanCacheCursor = null;
+  let scanCacheHasMore = true;
+  let scanCacheSeen = new Set();
   let scanning = false;
   let stopRequested = false;
   let scanRunId = 0;
@@ -1125,6 +1138,7 @@
   let limitSelect = null;
   let customLimitInput = null;
   let startBtn = null;
+  let freshBtn = null;
   let stopBtn = null;
   let sortSelect = null;
   let typePillButtons = [];
@@ -1466,7 +1480,21 @@
     }
     if (startBtn) {
       startBtn.disabled = scanning;
-      startBtn.textContent = scanning ? t('ig_btn_scanning') : (hasPosts ? t('ig_btn_rescan') : t('ig_btn_start'));
+      const target = resolveScanLimit();
+      const cached = scanCacheUsername === currentProfile ? scanCachePosts.length : 0;
+      if (scanning) {
+        startBtn.textContent = t('ig_btn_scanning');
+      } else if (hasPosts && target > cached && scanCacheHasMore) {
+        startBtn.textContent = target === Infinity ? t('ig_btn_load_more_all') : t('ig_btn_load_more', formatNumber(target - cached));
+      } else if (hasPosts) {
+        startBtn.textContent = t('ig_btn_rescan');
+      } else {
+        startBtn.textContent = t('ig_btn_start');
+      }
+    }
+    if (freshBtn) {
+      freshBtn.style.display = (!scanning && hasPosts) ? 'inline-flex' : 'none';
+      freshBtn.disabled = scanning;
     }
     if (stopBtn) {
       stopBtn.style.display = scanning ? 'inline-flex' : 'none';
@@ -1747,34 +1775,72 @@
   }
 
   // ---------- Scanning Loop ----------
-  // Walks through the profile page by page. Results go into a local array first, so a failed rescan
-  // cannot wipe what you already had. Newer scans win: runId lets an old, slow scan quietly give up.
-  async function startScan(username) {
+  // Walks through the profile page by page. Keeps the collected posts and GraphQL cursor for the
+  // active profile so raising the target from 50 to 70 only fetches the extra 20 instead of starting
+  // from zero. Pass forceFresh=true to wipe the cache and rescan from the top.
+  function resetScanCache(username) {
+    scanCacheUsername = username || null;
+    scanCachePosts = [];
+    scanCacheCursor = null;
+    scanCacheHasMore = true;
+    scanCacheSeen = new Set();
+  }
+
+  async function startScan(username, forceFresh = false) {
     const runId = ++scanRunId;
     scannedUsername = username;
-    const scanned = []; // Replaces `posts` only once the first page arrives
+    const isSameProfile = scanCacheUsername === username && !forceFresh;
+    if (!isSameProfile) {
+      resetScanCache(username);
+    }
+
+    const total = resolveScanLimit();
+    const totalLabel = total === Infinity ? t('ig_opt_all') : formatNumber(total);
+    const alreadyLoaded = scanCachePosts.length;
+
+    // Fast path: we already fetched at least this many posts on the same profile.
+    if (isSameProfile && alreadyLoaded > 0 && ((total !== Infinity && alreadyLoaded >= total) || !scanCacheHasMore)) {
+      posts = total === Infinity ? scanCachePosts.slice() : scanCachePosts.slice(0, total);
+      renderLimit = RENDER_STEP;
+      scanning = false;
+      stopRequested = false;
+      updateProgress(posts.length, total === Infinity ? posts.length : total);
+      const hiddenNote = posts.some((p) => p.likes < 0) ? t('ig_status_hidden_note') : '';
+      const msgKey = !scanCacheHasMore && (total === Infinity || alreadyLoaded < total)
+        ? 'ig_status_all_already'
+        : 'ig_status_reused';
+      setStatus(t(msgKey, formatNumber(posts.length)) + hiddenNote, false);
+      renderPosts();
+      updateControlsState();
+      return;
+    }
+
+    const resuming = isSameProfile && alreadyLoaded > 0 && scanCacheHasMore && Boolean(scanCacheCursor);
     renderLimit = RENDER_STEP;
     scanning = true;
     stopRequested = false;
 
-    const total = resolveScanLimit();
-    const totalLabel = total === Infinity ? t('ig_opt_all') : formatNumber(total);
-
-    setStatus(t('ig_status_starting', username, totalLabel), false);
-    updateProgress(0, total);
+    if (resuming) {
+      posts = scanCachePosts.slice();
+      setStatus(t('ig_status_resuming', formatNumber(alreadyLoaded), totalLabel, username), false);
+      updateProgress(alreadyLoaded, total);
+      renderPosts();
+    } else {
+      posts = [];
+      setStatus(t('ig_status_starting', username, totalLabel), false);
+      updateProgress(0, total);
+      const loadingBox = el('div', 'ig-tp-empty');
+      loadingBox.appendChild(el('h3', '', t('ig_loading_title', username)));
+      loadingBox.appendChild(el('p', '', t('ig_loading_desc')));
+      bodyArea.replaceChildren(loadingBox);
+    }
     updateControlsState();
 
-    // Clear start screen while first page loads
-    const loadingBox = el('div', 'ig-tp-empty');
-    loadingBox.appendChild(el('h3', '', t('ig_loading_title', username)));
-    loadingBox.appendChild(el('p', '', t('ig_loading_desc')));
-    bodyArea.replaceChildren(loadingBox);
-
     try {
-      // Instagram sometimes repeats posts across pages; the Set keeps each one only once.
-      const seen = new Set();
-      let cursor = null;
-      let painted = 0; // when the grid was last drawn
+      const seen = scanCacheSeen;
+      const scanned = scanCachePosts;
+      let cursor = scanCacheCursor;
+      let painted = resuming ? Date.now() : 0; // when the grid was last drawn
 
       while (!stopRequested && runId === scanRunId && scanned.length < total) {
         const page = await graphqlPosts(username, cursor);
@@ -1789,7 +1855,11 @@
           }
         }
 
-        posts = scanned;
+        const hasMore = Boolean(page.more && page.cursor && page.cursor !== cursor && (page.items.length || added > 0));
+        scanCacheCursor = page.cursor || cursor;
+        scanCacheHasMore = hasMore;
+
+        posts = total === Infinity ? scanned.slice() : scanned.slice(0, total);
         updateProgress(scanned.length, total);
         setStatus(
           total === Infinity
@@ -1804,7 +1874,7 @@
           painted = Date.now();
         }
 
-        if (!page.more || !page.cursor || page.cursor === cursor || (!page.items.length && added === 0)) {
+        if (!hasMore) {
           break;
         }
         cursor = page.cursor;
@@ -1816,9 +1886,7 @@
 
       if (runId !== scanRunId) return;
 
-      if (total !== Infinity && posts.length > total) {
-        posts = posts.slice(0, total);
-      }
+      posts = total === Infinity ? scanCachePosts.slice() : scanCachePosts.slice(0, total);
 
       scanning = false;
       updateProgress(posts.length, total);
@@ -1837,7 +1905,8 @@
     } catch (err) {
       if (runId !== scanRunId) return;
       scanning = false;
-      updateProgress(0, 1);
+      if (scanCachePosts.length > 0) posts = scanCachePosts.slice();
+      updateProgress(posts.length, total === Infinity ? Math.max(1, posts.length) : total);
       const msg = err && err.message ? err.message : t('ig_err_fetch_failed');
       setStatus(
         `⚠️ ${msg}` + (posts.length ? t('ig_status_kept', formatNumber(posts.length)) : ''),
@@ -1892,6 +1961,7 @@
     if (scannedUsername && scannedUsername !== username) {
       posts = [];
       scannedUsername = null;
+      resetScanCache(null);
       searchQuery = '';
       selectedTypes.clear();
     }
@@ -1956,11 +2026,21 @@
       customLimitInput.classList.toggle('ig-tp-show', selectedLimit === 'custom');
       if (selectedLimit === 'custom') customLimitInput.focus();
       if (posts.length === 0 && !scanning) renderStartScreen(username);
+      else updateControlsState();
     };
+
+    customLimitInput.addEventListener('input', () => updateControlsState());
 
     startBtn = el('button', 'ig-tp-btn ig-tp-btn-primary', posts.length ? t('ig_btn_rescan') : t('ig_btn_start'));
     startBtn.type = 'button';
-    startBtn.onclick = () => startScan(username);
+    startBtn.onclick = () => startScan(username, false);
+
+    freshBtn = el('button', 'ig-tp-btn ig-tp-btn-icon', '↻');
+    freshBtn.type = 'button';
+    freshBtn.title = t('ig_btn_fresh_title');
+    freshBtn.setAttribute('aria-label', t('ig_btn_fresh_title'));
+    freshBtn.style.display = posts.length ? 'inline-flex' : 'none';
+    freshBtn.onclick = () => startScan(username, true);
 
     stopBtn = el('button', 'ig-tp-btn ig-tp-btn-danger', t('ig_btn_stop'));
     stopBtn.type = 'button';
@@ -1976,7 +2056,7 @@
     closeBtn.setAttribute('aria-label', t('ig_close_aria'));
     closeBtn.onclick = closePanel;
 
-    scanControls.append(limitSelect, customLimitInput, startBtn, stopBtn, closeBtn);
+    scanControls.append(limitSelect, customLimitInput, startBtn, freshBtn, stopBtn, closeBtn);
     header.append(titleGroup, scanControls);
 
     // --- Toolbar (Sort, Combinable Types, Search, Copy Captions, Export) ---

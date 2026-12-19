@@ -288,31 +288,54 @@
   // Reads the posts currently on screen. X recycles its list while you scroll, so this runs often
   // and skips ids it already knows. Selectors lean on data-testid, which changes less than class names
   // (less, not never: if X redesigns, this is the first place to look).
-  function parseVisibleTweetsFromDom(existingMap, nextOrderRef) {
-    const articles = document.querySelectorAll('article[data-testid="tweet"], article[role="article"]');
+  function parseVisibleTweetsFromDom(existingMap, nextOrderRef, maxCount = Infinity) {
+    const candidates = document.querySelectorAll(
+      'article[data-testid="tweet"], article[role="article"], [data-testid="tweet"], div[role="article"]'
+    );
+    const seenEls = new Set();
     let added = 0;
 
-    articles.forEach((art) => {
-      // Find canonical status URL (prefer link wrapping <time> or ending in /status/<id>)
-      let statusLink = null;
-      const timeEl = art.querySelector('time');
-      if (timeEl && timeEl.parentElement && timeEl.parentElement.tagName === 'A') {
-        const href = timeEl.parentElement.getAttribute('href') || '';
-        if (/\/[^/]+\/status\/\d+/.test(href)) statusLink = timeEl.parentElement;
+    for (const art of candidates) {
+      if (existingMap.size >= maxCount) break;
+      if (seenEls.has(art)) continue;
+      seenEls.add(art);
+      // Skip nested quoted tweets so we only count each top-level bookmark card once.
+      if (art.parentElement && art.parentElement.closest('article[data-testid="tweet"], [data-testid="tweet"]')) {
+        continue;
       }
-      if (!statusLink) {
-        statusLink = Array.from(art.querySelectorAll('a[href*="/status/"]')).find((a) =>
-          /^\/[^/]+\/status\/\d+(\/|$)/.test(a.getAttribute('href') || '')
-        );
-      }
-      if (!statusLink) return;
 
-      const href = statusLink.getAttribute('href') || '';
-      const m = href.match(/^\/([^/]+)\/status\/(\d+)/);
-      if (!m) return;
-      const handleRaw = m[1];
-      const id = m[2];
-      if (existingMap.has(id)) return;
+      // Extract pathname safely from relative or absolute status URLs.
+      const parseStatusLink = (a) => {
+        if (!a) return null;
+        const rawHref = a.getAttribute('href') || a.href || '';
+        if (!rawHref.includes('/status/')) return null;
+        let path = rawHref;
+        try { path = new URL(rawHref, location.origin).pathname; } catch (_) {}
+        const std = path.match(/^\/([^/]+)\/status\/(\d+)(?:\/|$)/);
+        if (std && std[1] !== 'i') return { a, handle: std[1], id: std[2] };
+        const web = path.match(/^\/i\/(?:web\/)?status\/(\d+)(?:\/|$)/);
+        if (web) return { a, handle: 'i', id: web[1] };
+        return null;
+      };
+
+      // Prefer the link wrapping <time> (handles extra wrappers inside <a>), then any non-card status link.
+      let parsedLink = null;
+      const timeEl = art.querySelector('time');
+      if (timeEl) {
+        parsedLink = parseStatusLink(timeEl.closest('a'));
+      }
+      if (!parsedLink) {
+        for (const a of art.querySelectorAll('a[href*="/status/"]')) {
+          if (a.closest('[data-testid="card.wrapper"]')) continue;
+          const hit = parseStatusLink(a);
+          if (hit) { parsedLink = hit; break; }
+        }
+      }
+      if (!parsedLink) continue;
+
+      const handleRaw = parsedLink.handle;
+      const id = parsedLink.id;
+      if (existingMap.has(id)) continue;
 
       const userNameBlock = art.querySelector('[data-testid="User-Name"]');
       let authorName = handleRaw;
@@ -375,9 +398,11 @@
       const item = {
         id,
         order: nextOrderRef.value++,
-        url: `https://x.com/${encodeURIComponent(handleRaw)}/status/${encodeURIComponent(id)}`,
+        url: handleRaw === 'i'
+          ? `https://x.com/i/web/status/${encodeURIComponent(id)}`
+          : `https://x.com/${encodeURIComponent(handleRaw)}/status/${encodeURIComponent(id)}`,
         authorName,
-        handle: `@${handleRaw}`,
+        handle: handleRaw === 'i' ? '' : `@${handleRaw}`,
         text,
         ts,
         likes,
@@ -387,11 +412,11 @@
         mediaType,
         thumb,
         links,
-        searchText: normalizeSearch(`${text} ${authorName} @${handleRaw} ${links.join(' ')}`),
+        searchText: normalizeSearch(`${text} ${authorName} ${handleRaw === 'i' ? '' : '@' + handleRaw} ${links.join(' ')}`),
       };
       existingMap.set(id, item);
       added++;
-    });
+    }
 
     return added;
   }
@@ -735,25 +760,35 @@
     .x-bm-limit-wrap {
       display: inline-flex;
       align-items: center;
-      gap: 4px;
+      gap: 8px;
       background: #ffffff;
       border: 1px solid #cfd6e1;
       border-radius: 8px;
-      padding: 2px 6px 2px 8px;
-      font-size: 11.5px;
-      color: #475569;
+      padding: 3px 6px 3px 10px;
+      font-size: 12px;
+      color: #334155;
       font-weight: 600;
     }
+    .x-bm-limit-label {
+      white-space: nowrap;
+      line-height: 1;
+    }
     .x-bm-limit-input {
-      width: 54px;
-      border: none;
+      width: 58px;
+      border: 1px solid #d5dae4;
+      border-radius: 5px;
+      padding: 2px 6px;
       outline: none;
       font-size: 12px;
       font-weight: 700;
       color: #0f1419;
-      background: transparent;
+      background: #f8fafc;
       font-family: inherit;
       text-align: center;
+    }
+    .x-bm-limit-input:focus {
+      border-color: #1d9bf0;
+      background: #ffffff;
     }
 
     .x-bm-help-bar {
@@ -1295,6 +1330,13 @@
     ensureLiveBar();
     liveBar.classList.add('x-bm-active');
 
+    // Always sync target with the live input value before starting (guards autofill/restore).
+    if (limitInput) {
+      const trimmed = limitInput.value.trim();
+      const parsed = parseInt(trimmed, 10);
+      collectTargetCount = (trimmed && Number.isFinite(parsed) && parsed > 0) ? parsed : 0;
+    }
+
     refreshCacheOwner();
     // "Latest N" starts from the top and counts only this run; "All" keeps adding to the cache
     const goal = collectTargetCount > 0 ? collectTargetCount : 0;
@@ -1302,12 +1344,21 @@
     const map = goal > 0 ? new Map() : new Map(bookmarks.map((b) => [b.id, b]));
     const nextOrderRef = { value: goal > 0 ? 0 : bookmarks.length };
     let idleRounds = 0;
+    let noAddedRounds = 0;
     let rounds = 0;
     let leftPage = false;
     let cacheOk = true;
 
+    const updateLiveBar = () => {
+      const collected = goal > 0 ? Math.min(map.size, goal) : bookmarks.length;
+      liveBarText.textContent = goal > 0
+        ? t('x_liveLatest', goal, collected)
+        : t('x_liveAll', collected);
+    };
+
     const mergeRun = () => {
-      const run = Array.from(map.values()).sort((a, b) => a.order - b.order);
+      const sorted = Array.from(map.values()).sort((a, b) => a.order - b.order);
+      const run = goal > 0 ? sorted.slice(0, goal) : sorted;
       if (goal > 0) {
         const ids = new Set(run.map((b) => b.id));
         bookmarks = run.concat(cached.filter((b) => !ids.has(b.id))).map((b, i) => ({ ...b, order: i }));
@@ -1317,21 +1368,23 @@
     };
 
     try {
+      updateLiveBar();
       window.scrollTo(0, 0);
       await sleep(1000);
-      while (!stopRequested && idleRounds < 8) {
+      while (!stopRequested && idleRounds < 8 && noAddedRounds < 10) {
         if (!isBookmarksRoute()) { leftPage = true; break; }
-        const added = parseVisibleTweetsFromDom(map, nextOrderRef);
+        const added = parseVisibleTweetsFromDom(map, nextOrderRef, goal > 0 ? goal : Infinity);
         if (added > 0) {
           mergeRun();
+          noAddedRounds = 0;
           if (rounds % 10 === 0) cacheOk = saveCachedBookmarks(bookmarks) && cacheOk;
+        } else {
+          noAddedRounds++;
         }
         rounds++;
-        const collected = goal > 0 ? map.size : bookmarks.length;
-        liveBarText.textContent = goal > 0
-          ? t('x_liveLatest', goal, Math.min(collected, goal))
-          : t('x_liveAll', bookmarks.length);
+        updateLiveBar();
 
+        const collected = goal > 0 ? map.size : bookmarks.length;
         if (goal > 0 && collected >= goal) {
           break;
         }
@@ -1339,18 +1392,22 @@
         const beforeY = window.scrollY;
         // One jump, not a glide: a smooth scroll makes X repaint its whole timeline dozens of times per step.
         window.scrollBy({ top: Math.max(760, Math.round(window.innerHeight * 0.85)), behavior: 'instant' });
-        await sleep(1150);
+        await sleep(1300);
         if (added === 0 && window.scrollY === beforeY) idleRounds++;
         else idleRounds = 0;
       }
       cacheOk = saveCachedBookmarks(bookmarks) && cacheOk;
-      statusMessage = leftPage
-        ? t('x_statusLeftPage', bookmarks.length)
-        : stopRequested
-          ? t('x_statusStopped', bookmarks.length)
-          : goal > 0
-            ? t('x_statusDone', goal, bookmarks.length)
-            : t('x_statusFinished', bookmarks.length);
+      if (leftPage) {
+        statusMessage = t('x_statusLeftPage', bookmarks.length);
+      } else if (stopRequested) {
+        statusMessage = t('x_statusStopped', bookmarks.length);
+      } else if (goal > 0 && map.size === 0) {
+        statusMessage = t('x_statusNoneFound');
+      } else if (goal > 0) {
+        statusMessage = t('x_statusDone', goal, bookmarks.length);
+      } else {
+        statusMessage = t('x_statusFinished', bookmarks.length);
+      }
       if (!cacheOk) {
         statusMessage += ' ' + t('x_cacheFull');
       }
@@ -1460,7 +1517,7 @@
 
     const limitWrap = el('label', 'x-bm-limit-wrap');
     limitWrap.title = t('x_limitTitle');
-    limitWrap.appendChild(document.createTextNode(t('x_limitLabel')));
+    limitWrap.appendChild(el('span', 'x-bm-limit-label', t('x_limitLabel')));
     limitInput = el('input', 'x-bm-limit-input');
     limitInput.type = 'number';
     limitInput.min = '1';
