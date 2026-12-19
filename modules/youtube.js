@@ -638,9 +638,10 @@
   // ---------- Formatters (TXT / Markdown / SRT) ----------
   // Glues lines into paragraphs: a long silence starts a new one, and so does a sentence end
   // once it is long enough. The break goes before the line that follows the pause.
+  // Each paragraph remembers when it starts, so it can carry a timestamp like any other line.
   function groupIntoParagraphs(segments) {
-    if (!segments.length) return '';
     const paragraphs = [];
+    let start = 0;
     let current = [];
     let currentLen = 0;
 
@@ -650,34 +651,32 @@
       const gap = prev ? (seg.start - (prev.start + prev.dur)) : 0;
 
       if (gap > 3.5 && current.length) {
-        paragraphs.push(current.join(' '));
+        paragraphs.push({ start, text: current.join(' ') });
         current = [];
         currentLen = 0;
       }
 
+      if (!current.length) start = seg.start;
       current.push(seg.text);
       currentLen += seg.text.length + 1;
 
       const endsSentence = /[.!?…]["')\]]*$/.test(seg.text);
       if ((currentLen >= 340 && endsSentence) || currentLen >= 520) {
-        paragraphs.push(current.join(' '));
+        paragraphs.push({ start, text: current.join(' ') });
         current = [];
         currentLen = 0;
       }
     }
-    if (current.length) paragraphs.push(current.join(' '));
-    return paragraphs.join('\n\n');
+    if (current.length) paragraphs.push({ start, text: current.join(' ') });
+    return paragraphs;
   }
 
-  // Plain text: timestamps, or paragraphs, or one line per caption.
+  // Plain text: captions or paragraphs, each with or without its time. The two options combine freely.
   function formatPlainText(segments, meta, includeTs, mergePara) {
-    if (includeTs) {
-      return segments.map((s) => `[${formatTimestamp(s.start)}] ${s.text}`).join('\n');
-    }
-    if (mergePara) {
-      return groupIntoParagraphs(segments);
-    }
-    return segments.map((s) => s.text).join('\n');
+    const rows = mergePara ? groupIntoParagraphs(segments) : segments;
+    return rows
+      .map((s) => (includeTs ? `[${formatTimestamp(s.start)}] ${s.text}` : s.text))
+      .join(mergePara ? '\n\n' : '\n');
   }
 
   // Markdown with a small header. With timestamps, each one links to that moment on YouTube.
@@ -695,20 +694,14 @@
       '',
     ].filter((l) => l !== null);
 
-    if (includeTs) {
-      for (const s of segments) {
-        const sec = Math.floor(s.start);
-        const link = `https://youtu.be/${encodeURIComponent(meta.videoId)}?t=${sec}`;
-        lines.push(`- **[${formatTimestamp(s.start)}](${link})** ${s.text}`);
-      }
-    } else if (mergePara) {
-      lines.push(groupIntoParagraphs(segments));
-    } else {
-      for (const s of segments) {
-        lines.push(s.text);
-      }
+    for (const s of mergePara ? groupIntoParagraphs(segments) : segments) {
+      const link = `https://youtu.be/${encodeURIComponent(meta.videoId)}?t=${Math.floor(s.start)}`;
+      const time = includeTs ? `**[${formatTimestamp(s.start)}](${link})** ` : '';
+      // Captions with times read best as a list; paragraphs need a blank line in between.
+      lines.push(`${includeTs && !mergePara ? '- ' : ''}${time}${s.text}`);
+      if (mergePara) lines.push('');
     }
-    lines.push('');
+    if (!mergePara) lines.push('');
     return lines.join('\n');
   }
 
@@ -1236,9 +1229,13 @@
     const scope = searchQuery.trim() && onlyMatches
       ? t(count === 1 ? 'yt_scopeMatchOne' : 'yt_scopeMatchMany', count)
       : t(count === 1 ? 'yt_scopeAllOne' : 'yt_scopeAllMany', count);
-    const styleNote = includeTimestamps
-      ? t('yt_styleTs')
-      : (mergeParagraphs ? t('yt_stylePara') : t('yt_styleLines'));
+    const styleNote = mergeParagraphs
+      ? t(includeTimestamps ? 'yt_styleTsPara' : 'yt_stylePara')
+      : t(includeTimestamps ? 'yt_styleTs' : 'yt_styleLines');
+
+    if (kind === 'only') return { title: t('yt_onlyMatches'), body: t('yt_onlyMatchesTip') };
+    if (kind === 'ts') return { title: t('yt_timestamps'), body: t('yt_timestampsTip') };
+    if (kind === 'para') return { title: t('yt_paragraphs'), body: t('yt_paragraphsTip') };
 
     if (kind === 'copy') {
       return {
@@ -1255,7 +1252,7 @@
     if (kind === 'md') {
       return {
         title: t('yt_helpMdTitle', scope),
-        body: t('yt_helpMdBody', includeTimestamps ? t('yt_helpMdLinks') : styleNote),
+        body: t('yt_helpMdBody', includeTimestamps ? t(mergeParagraphs ? 'yt_helpMdLinksPara' : 'yt_helpMdLinks') : styleNote),
       };
     }
     if (kind === 'srt') {
@@ -1417,8 +1414,9 @@
     txtBtn.disabled = disabled;
     mdBtn.disabled = disabled;
     srtBtn.disabled = disabled;
-    paraCheckbox.disabled = includeTimestamps;
-    paraCheckbox.parentElement.style.opacity = includeTimestamps ? '0.45' : '1';
+    // This one only makes sense once something was typed in the search box.
+    filterCheckbox.disabled = !searchQuery.trim();
+    filterCheckbox.parentElement.style.opacity = filterCheckbox.disabled ? '0.55' : '1';
     updateExportHelpUI();
   }
 
@@ -1486,7 +1484,9 @@
 
     const listEl = el('div', 'yt-te-list');
     const frag = document.createDocumentFragment();
-    const visible = list.slice(0, renderLimit);
+    // What you see is what you export: paragraphs on screen too, when that option is on.
+    const rows = mergeParagraphs ? groupIntoParagraphs(list) : list;
+    const visible = rows.slice(0, renderLimit);
     for (const seg of visible) {
       const row = el('div', 'yt-te-row');
       if (includeTimestamps) {
@@ -1504,10 +1504,10 @@
     listEl.appendChild(frag);
     bodyArea.appendChild(listEl);
 
-    if (list.length > renderLimit) {
+    if (rows.length > renderLimit) {
       const moreBox = el('div', 'yt-te-status');
       moreBox.style.padding = '12px';
-      const moreBtn = el('button', 'yt-te-btn', t('yt_showMore', list.length - renderLimit, list.length));
+      const moreBtn = el('button', 'yt-te-btn', t('yt_showMore', rows.length - renderLimit, rows.length));
       moreBtn.type = 'button';
       moreBtn.onclick = () => {
         renderLimit += 180;
@@ -1829,6 +1829,7 @@
     const bindHelp = (btn, kind) => {
       const show = () => {
         hoveredExportKind = kind;
+        // The whole label explains itself on hover, and so does the bar below.
         btn.title = getExportHelpInfo(kind).body;
         updateExportHelpUI();
       };
@@ -1839,8 +1840,11 @@
     bindHelp(txtBtn, 'txt');
     bindHelp(mdBtn, 'md');
     bindHelp(srtBtn, 'srt');
+    bindHelp(filterLabel, 'only');
+    bindHelp(tsLabel, 'ts');
+    bindHelp(paraLabel, 'para');
 
-    btnGroup.onmouseleave = () => {
+    btnGroup.onmouseleave = toolbar.onmouseleave = () => {
       hoveredExportKind = null;
       updateExportHelpUI();
     };

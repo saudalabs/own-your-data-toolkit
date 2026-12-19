@@ -412,19 +412,99 @@
     });
   }
 
+  // One capture at a time: an impatient second request gets a polite no instead of a race.
+  let capturing = false;
+  async function runCapture(mode, tabId) {
+    if (capturing) throw new Error(t('fpc_errBusy'));
+    capturing = true;
+    try {
+      const tab = await resolveTargetTab(tabId);
+      if (mode === 'visible') return await captureVisibleArea(tab);
+      if (mode === 'region') return await startRegionCapture(tab);
+      if (mode === 'full') return await captureFullPage(tab);
+      throw new Error(t('fpc_errUnknownMode', mode));
+    } finally {
+      capturing = false;
+    }
+  }
+
+  // ---------- Right-click menu and keyboard shortcuts ----------
+  // Two ways to capture without hunting for the toolbar icon, and neither takes any room on the page.
+  // Both count as a user gesture, so activeTab is still the only page access we need.
+  const MODE_TITLES = { full: 'fpc_popFullTitle', visible: 'fpc_popVisibleTitle', region: 'fpc_popRegionTitle' };
+  const MENU_PAGES = ['http://*/*', 'https://*/*', 'file:///*'];
+  let menuQueue = Promise.resolve();
+
+  // The shortcuts as they are today (people can change them), so the menu teaches the right keys.
+  function currentShortcuts() {
+    return new Promise((resolve) => {
+      if (!api.commands || !api.commands.getAll) return resolve({});
+      api.commands.getAll((list) => resolve(Object.fromEntries((list || []).map((c) => [c.name, c.shortcut]))));
+    });
+  }
+
+  // Redraws the menu from scratch. Calls wait in line, so two of them cannot create the same item twice.
+  function buildMenu(visible) {
+    const menus = api.contextMenus;
+    if (!menus) return;
+    menuQueue = menuQueue.then(async () => {
+      const keys = await currentShortcuts();
+      await new Promise((resolve) => menus.removeAll(() => resolve(void api.runtime.lastError)));
+      if (!visible) return;
+      const add = (item) => menus.create({ contexts: ['all'], documentUrlPatterns: MENU_PAGES, ...item }, () => void api.runtime.lastError);
+      add({ id: 'fpc', title: t('fpc_menuTitle') });
+      for (const [mode, title] of Object.entries(MODE_TITLES)) {
+        const key = keys[`capture-${mode}`];
+        add({ id: `fpc_${mode}`, parentId: 'fpc', title: key ? `${t(title)}  (${key})` : t(title) });
+      }
+    }).catch(() => {});
+  }
+
+  // No popup is open to show an error here, so the toolbar icon carries it for a few seconds.
+  function flagProblem(text) {
+    const info = api.runtime.getManifest();
+    const normal = (info.action || info.browser_action).default_title;
+    setBadge('!');
+    actionApi.setTitle({ title: `${normal}\n⚠ ${text}` });
+    setTimeout(() => {
+      setBadge('');
+      actionApi.setTitle({ title: normal });
+    }, 8000);
+  }
+
+  // Menu and shortcuts end up here. Inside the toolkit, the module may be switched off: then we stay quiet.
+  async function captureFromGesture(mode, tab) {
+    if (!MODE_TITLES[mode]) return;
+    const allowed = globalThis.SAUDALABS_FPC_ALLOWED;
+    if (allowed && !(await allowed())) return;
+    try {
+      await runCapture(mode, tab && tab.id);
+    } catch (err) {
+      flagProblem(err && err.message ? err.message : String(err));
+    }
+  }
+
+  if (api.contextMenus) {
+    api.contextMenus.onClicked.addListener((info, tab) => {
+      captureFromGesture(String(info.menuItemId).replace('fpc_', ''), tab);
+    });
+  }
+  if (api.commands) {
+    api.commands.onCommand.addListener((command, tab) => {
+      captureFromGesture(command.replace('capture-', ''), tab);
+    });
+  }
+  // On our own we always show the menu; the toolkit decides for itself (its module can be off).
+  globalThis.SAUDALABS_FPC_MENU = buildMenu;
+  if (!globalThis.SAUDALABS_TOOLKIT_MODULES) buildMenu(true);
+
   // Message desk: capture requests from the popup, the selected region from the page,
   // and the editor asking for its capture (header first, then each frame on its own).
   api.runtime.onMessage.addListener((msg, sender, sendResponse) => {
     if (!msg || typeof msg.type !== 'string') return undefined;
 
     if (msg.type === 'SAUDALABS_FPC_CAPTURE') {
-      (async () => {
-        const tab = await resolveTargetTab(msg.tabId);
-        if (msg.mode === 'visible') return await captureVisibleArea(tab);
-        if (msg.mode === 'region') return await startRegionCapture(tab);
-        if (msg.mode === 'full') return await captureFullPage(tab);
-        throw new Error(t('fpc_errUnknownMode', msg.mode));
-      })()
+      runCapture(msg.mode, msg.tabId)
         .then((res) => sendResponse(res))
         .catch((err) => sendResponse({ ok: false, error: err && err.message ? err.message : String(err) }));
       return true;

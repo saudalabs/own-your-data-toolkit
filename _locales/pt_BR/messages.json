@@ -649,13 +649,13 @@
     "message": "todas as $1 linhas"
   },
   "yt_styleTs": {
-    "message": "com marcas de tempo [MM:SS]"
+    "message": "uma linha por legenda, com marcas de tempo [MM:SS]"
   },
   "yt_stylePara": {
-    "message": "agrupadas em parágrafos limpos (sem marcas de tempo)"
+    "message": "em parágrafos, sem marcas de tempo"
   },
   "yt_styleLines": {
-    "message": "uma linha por legenda (sem marcas de tempo)"
+    "message": "uma linha por legenda, sem marcas de tempo"
   },
   "yt_helpCopyTitle": {
     "message": "Copiar limpo para a área de transferência — $1"
@@ -682,13 +682,13 @@
     "message": "Legendas (.srt) — $1"
   },
   "yt_helpSrtBody": {
-    "message": "Arquivo de legenda padrão com tempos exatos de início --> fim (00:00:00,000). Pronto para editores de vídeo (Premiere, DaVinci, CapCut, VLC)."
+    "message": "Arquivo de legenda padrão com tempos exatos de início --> fim (00:00:00,000). Pronto para editores de vídeo (Premiere, DaVinci, CapCut, VLC). Marcas de tempo e parágrafos não mudam este arquivo."
   },
   "yt_helpReadyTitle": {
     "message": "Pronto para exportar $1"
   },
   "yt_helpDefaultBody": {
-    "message": "Passe o mouse sobre um botão de exportação acima para ver qual arquivo ele cria e quais textos e marcas de tempo entram."
+    "message": "Passe o mouse sobre qualquer opção ou botão acima para ver o que ele faz. A lista abaixo mostra exatamente o que será copiado ou salvo em TXT."
   },
   "yt_openTitle": {
     "message": "Abrir o YouTube Transcript Exporter"
@@ -790,13 +790,13 @@
     "message": "Idioma da legenda"
   },
   "yt_onlyMatches": {
-    "message": "Só resultados"
+    "message": "Só o que busquei"
   },
   "yt_timestamps": {
     "message": "Marcas de tempo"
   },
   "yt_paragraphs": {
-    "message": "Parágrafos"
+    "message": "Juntar em parágrafos"
   },
   "yt_ready": {
     "message": "Pronto"
@@ -1451,5 +1451,47 @@
   },
   "ig_toolbar_no_profile": {
     "message": "Abra antes a página de um perfil do Instagram (instagram.com/usuario)."
+  },
+  "fpc_menuTitle": {
+    "message": "📸 Tirar print desta página"
+  },
+  "fpc_popTip": {
+    "message": "Mais rápido: clique com o botão direito na página e escolha 📸, ou use os atalhos acima."
+  },
+  "fpc_errBusy": {
+    "message": "Já existe uma captura em andamento. Espere um instante."
+  },
+  "kit_enableAll": {
+    "message": "Ligar tudo"
+  },
+  "kit_enableAllTip": {
+    "message": "Pede a permissão dos sites uma vez só"
+  },
+  "kit_capTip": {
+    "message": "Mais rápido: botão direito na página e 📸, ou Alt+Shift+1."
+  },
+  "yt_onlyMatchesTip": {
+    "message": "Mostra e exporta só as linhas que têm a palavra buscada. Escreva algo na busca para usar."
+  },
+  "yt_timestampsTip": {
+    "message": "Põe o tempo antes de cada trecho, como [02:15]. Vale para a lista, Copiar, TXT e MD."
+  },
+  "yt_paragraphsTip": {
+    "message": "Junta as linhas curtas da legenda em parágrafos, para ler como um texto. Combina com as marcas de tempo: fica uma por parágrafo."
+  },
+  "yt_styleTsPara": {
+    "message": "em parágrafos, cada um com seu tempo [MM:SS]"
+  },
+  "yt_helpMdLinksPara": {
+    "message": "links clicáveis do YouTube [MM:SS] no começo de cada parágrafo"
+  },
+  "fpc_popFullTitle": {
+    "message": "Capturar página inteira"
+  },
+  "fpc_popRegionTitle": {
+    "message": "Capturar região selecionada"
+  },
+  "fpc_popVisibleTitle": {
+    "message": "Capturar área visível"
   }
 }

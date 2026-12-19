@@ -270,6 +270,12 @@
   .footer a:hover {
     text-decoration: underline;
   }
+  .all-btn { display: block; width: 100%; margin: 10px 0 8px; padding: 9px 12px; border: 0; border-radius: 10px; background: #0284c7; color: #fff; font: inherit; text-align: left; cursor: pointer; }
+  .all-btn[hidden] { display: none; }
+  .all-btn:hover { background: #0369a1; }
+  .all-btn b { display: block; font-size: 13px; }
+  .all-btn span, .cap-tip { font-size: 11px; }
+  .cap-tip { margin: 7px 0 0; opacity: 0.8; }
 </style>
 </head>
 <body>
@@ -285,6 +291,7 @@
   </div>
 
   <div class="notice" id="noticeBox"></div>
+  <button type="button" class="all-btn" id="enableAll" hidden><b data-i18n="kit_enableAll">Turn everything on</b><span data-i18n="kit_enableAllTip"></span></button>
   <div class="modules" id="modulesList"></div>
 
   <div class="footer">

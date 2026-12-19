@@ -23,6 +23,7 @@
   const modulesListEl = document.getElementById('modulesList');
   const activeCounterEl = document.getElementById('activeCounter');
   const noticeBoxEl = document.getElementById('noticeBox');
+  const enableAllEl = document.getElementById('enableAll');
 
   let currentTab = null;
   let enabledState = {};
@@ -120,6 +121,25 @@
     }
   }
 
+  // 'Turn everything on': one permission question instead of four.
+  async function handleEnableAll() {
+    showNotice('');
+    try {
+      api.storage.local.set({ [PENDING_KEY]: '*' });
+      const granted = await api.permissions.request({ origins: [...new Set(MODULES.flatMap((m) => m.origins))] });
+      if (!granted) {
+        api.storage.local.remove(PENDING_KEY);
+        showNotice(t('kit_noticePermDeclined', 'Own Your Data'));
+        return;
+      }
+      const resp = await api.runtime.sendMessage({ type: 'SAUDALABS_TOOLKIT_ENABLE_ALL', tabId: currentTab && currentTab.id ? currentTab.id : null });
+      if (resp && resp.ok && resp.state) enabledState = resp.state;
+      render();
+    } catch (err) {
+      showNotice(t('kit_noticeUpdateFailed', 'Own Your Data', err && err.message ? err.message : err));
+    }
+  }
+
   // 'Open on this tab': enables the module if needed, makes sure its script is in the tab, then asks it to open its panel.
   async function handleOpenCurrentTab(mod) {
     showNotice('');
@@ -197,6 +217,7 @@
   // Redraws the whole list. Cards are built with textContent only, so module names can never inject markup.
   function render() {
     updateCounter();
+    enableAllEl.hidden = MODULES.every((m) => Boolean(enabledState[m.key]));
     modulesListEl.textContent = '';
 
     const tabUrl = currentTab && currentTab.url ? currentTab.url : '';
@@ -284,6 +305,20 @@
 
         capActions.append(btnFull, btnVisible, btnRegion);
         card.appendChild(capActions);
+
+        // The shortcut lives in each button's tooltip, and the tip points at the right-click menu.
+        if (api.commands) {
+          api.commands.getAll((list) => {
+            for (const { name, shortcut } of list || []) {
+              const btn = { 'capture-full': btnFull, 'capture-visible': btnVisible, 'capture-region': btnRegion }[name];
+              if (btn && shortcut) btn.title = shortcut;
+            }
+          });
+        }
+        const tip = document.createElement('p');
+        tip.className = 'cap-tip';
+        tip.textContent = t('kit_capTip');
+        card.appendChild(tip);
       } else if (isOnSupportedTab) {
         const actions = document.createElement('div');
         actions.className = 'card-actions';
@@ -302,6 +337,7 @@
     }
   }
 
+  enableAllEl.addEventListener('click', handleEnableAll);
   applyStaticTexts();
   refreshState();
 

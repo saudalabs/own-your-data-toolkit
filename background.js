@@ -23,7 +23,10 @@ importScripts('modules-config.js', 'capture-bg.js');
   async function getEnabledMap() {
     const data = await api.storage.local.get(STORAGE_KEY);
     const raw = data && data[STORAGE_KEY];
-    return raw && typeof raw === 'object' ? { ...raw } : {};
+    const map = raw && typeof raw === 'object' ? { ...raw } : {};
+    // Screenshots need no site permission, so that module is on from the start (until you switch it off).
+    for (const mod of MODULES) if (mod.alwaysActiveTab && !(mod.key in map)) map[mod.key] = true;
+    return map;
   }
 
   async function saveEnabledMap(map) {
@@ -95,8 +98,12 @@ importScripts('modules-config.js', 'capture-bg.js');
       await saveEnabledMap(enabledMap);
     }
 
+    globalThis.SAUDALABS_FPC_MENU(Boolean(enabledMap.full_page_capture));
     return enabledMap;
   }
+
+  // The capture engine asks this before answering a keyboard shortcut.
+  globalThis.SAUDALABS_FPC_ALLOWED = async () => Boolean((await getEnabledMap()).full_page_capture);
 
   // Queues a sync behind the previous one (even a failed one).
   function syncAllModules() {
@@ -139,6 +146,21 @@ importScripts('modules-config.js', 'capture-bg.js');
     const state = await syncAllModules();
     const injected = mod.alwaysActiveTab ? false : await injectIntoTabIfMatching(mod, tabId);
     return { ok: true, state, injected };
+  }
+
+  // Turns several modules on with one read and one write, so two callers at once cannot undo each other.
+  async function enableAll(tabId) {
+    const enabledMap = await getEnabledMap();
+    for (const mod of MODULES) {
+      if (mod.alwaysActiveTab || (await hasOrigins(mod.origins))) enabledMap[mod.key] = true;
+    }
+    await saveEnabledMap(enabledMap);
+    await api.storage.local.remove(PENDING_KEY);
+    const state = await syncAllModules();
+    for (const mod of MODULES) {
+      if (state[mod.key] && !mod.alwaysActiveTab) await injectIntoTabIfMatching(mod, tabId);
+    }
+    return { ok: true, state };
   }
 
   // Turns a module off and hands back its site access. Pages that are already open keep running the old script
@@ -184,12 +206,15 @@ importScripts('modules-config.js', 'capture-bg.js');
         const data = await api.storage.local.get(PENDING_KEY);
         const pendingKey = data && data[PENDING_KEY];
         if (!pendingKey) return;
+        const tabs = await api.tabs.query({ active: true, lastFocusedWindow: true });
+        const tabId = tabs && tabs[0] ? tabs[0].id : null;
+        if (pendingKey === '*') {
+          await enableAll(tabId);
+          return;
+        }
         const mod = MODULES.find((m) => m.key === pendingKey);
         if (!mod) return;
         if (!(await hasOrigins(mod.origins))) return;
-
-        const tabs = await api.tabs.query({ active: true, lastFocusedWindow: true });
-        const tabId = tabs && tabs[0] ? tabs[0].id : null;
         await enableModule(mod.key, tabId);
       } catch (_) {}
     });
@@ -214,6 +239,13 @@ importScripts('modules-config.js', 'capture-bg.js');
 
     if (msg.type === 'SAUDALABS_TOOLKIT_ENABLE') {
       enableModule(msg.moduleKey, msg.tabId)
+        .then((res) => sendResponse(res))
+        .catch((err) => sendResponse({ ok: false, error: String(err) }));
+      return true;
+    }
+
+    if (msg.type === 'SAUDALABS_TOOLKIT_ENABLE_ALL') {
+      enableAll(msg.tabId)
         .then((res) => sendResponse(res))
         .catch((err) => sendResponse({ ok: false, error: String(err) }));
       return true;
