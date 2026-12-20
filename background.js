@@ -275,3 +275,5 @@ importScripts('modules-config.js', 'capture-bg.js');
 
   // You reached the end of the service worker. It is allowed to go back to sleep now, and so are you.
 })();
+
+importScripts('gemini-bg.js');

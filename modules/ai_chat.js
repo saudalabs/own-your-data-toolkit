@@ -126,6 +126,135 @@
     }
   }
 
+  // Store UTF-8 files locally, without external scripts.
+  // PDF 1.4. Standard fonts for Latin text; render unsupported runs with local fonts.
+  function chatPdf(chats) {
+    const objects=['','<< /Type /Catalog /Pages 2 0 R >>','',
+      '<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>',
+      '<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold /Encoding /WinAnsiEncoding >>'];
+    const pages=[], add=s=>objects.push(s)-1;
+    let ops='',y=0,images=[];
+    const cp='€\u0000‚ƒ„…†‡ˆ‰Š‹Œ\u0000Ž\u0000\u0000‘’“”•–—˜™š›œ\u0000žŸ';
+    const ctx=typeof document!=='undefined' ? document.createElement('canvas').getContext('2d') : null;
+    function draw(txt,x,top,size,bold=false,color='0.12 0.15 0.23') {
+      let hex='';
+      for(const c of txt){
+        let n=c.codePointAt(0);
+        if(n>255 || (n>=128 && n<160)){
+          const ix=cp.indexOf(c);
+          if(ix<0 && ctx){
+            const canvas=ctx.canvas;
+            canvas.width=1530;canvas.height=Math.ceil(size*4.6);
+            ctx.fillStyle='#fff';ctx.fillRect(0,0,canvas.width,canvas.height);
+            ctx.fillStyle='#1f2937';ctx.font=(bold?'bold ':'')+size*3+'px Arial';
+            ctx.fillText(txt,0,size*3.35,1510);
+            const bytes=atob(canvas.toDataURL('image/jpeg',0.93).split(',')[1]);
+            const ref=add('<< /Type /XObject /Subtype /Image /Width 1530 /Height '+canvas.height+' /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode /Length '+bytes.length+' >>\nstream\n'+bytes+'\nendstream');
+            images.push('/I'+ref+' '+ref+' 0 R');
+            ops+='q 510 0 0 '+canvas.height/3+' '+x+' '+(top-size*0.4)+' cm /I'+ref+' Do Q\n';return;
+          }
+          n=ix<0?63:ix+128;
+        }
+        hex+=n.toString(16).padStart(2,'0');
+      }
+      ops+='BT /F'+(bold?2:1)+' '+size+' Tf '+color+' rg '+x+' '+top+' Td <'+hex+'> Tj ET\n';
+    }
+    function finish(){
+      if(!ops)return;
+      draw(String(pages.length+1),530,28,9);
+      const body=add('<< /Length '+ops.length+' >>\nstream\n'+ops+'endstream');
+      pages.push(add('<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Resources << /Font << /F1 3 0 R /F2 4 0 R >> /XObject << '+images.join(' ')+' >> >> /Contents '+body+' 0 R >>'));
+      ops='';images=[];
+    }
+    function page(){
+      finish();y=768;
+      draw('SaudaLabs    /    AI Chat Exporter',44,803,10,true,'0.3 0.26 0.78');
+      ops+='0.86 0.88 0.95 RG 44 790 m 551 790 l S\n';
+    }
+    function block(text,size,bold=false,color) {
+      const step=Math.ceil(size*1.55);
+      const out=line=>{if(y<50)page();draw(line,44,y,size,bold,color);y-=step;};
+      for(const para of String(text||'').normalize('NFC').replace(/\r/g,'').replace(/\t/g,'    ').split('\n')) {
+        let line='',width=0;
+        if(ctx)ctx.font=(bold?'bold ':'')+size+'px Arial';
+        const measure=w=>ctx?ctx.measureText(w).width:w.length*size*0.75;
+        for(const word of para.match(/\S+| +/g)||[]) {
+          const n=measure(word);
+          if(width+n>495 && line){out(line);line='';width=0;if(!word.trim())continue;}
+          if(n>495){
+            for(const ch of word){const w=measure(ch);if(width+w>495){out(line);line='';width=0;}line+=ch;width+=w;}
+          }else{line+=word;width+=n;}
+        }
+        out(line);
+      }
+    }
+    for(const c of chats) {
+      page();block(c.title,16,true);block(c.url,8,false,'0.3 0.36 0.46');y-=12;
+      for(const m of c.messages){
+        if(y<92)page();
+        block(m.role==='user'?gemText('Você','You'):c.platform,10,true,'0.3 0.26 0.78');
+        block(m.plain||m.markdown,10);y-=10;
+      }
+    }
+    finish();objects[2]='<< /Type /Pages /Kids ['+pages.map(n=>n+' 0 R').join(' ')+'] /Count '+pages.length+' >>';
+    const chunks=[],offsets=[];let length=0;
+    function push(s){const bytes=new Uint8Array(s.length);for(let i=0;i<s.length;i++)bytes[i]=s.charCodeAt(i);chunks.push(bytes);length+=bytes.length;}
+    push('%PDF-1.4\n%âãÏÓ\n');
+    for(let i=1;i<objects.length;i++){offsets.push(length);push(i+' 0 obj\n'+objects[i]+'\nendobj\n');}
+    const start=length;
+    push('xref\n0 '+objects.length+'\n0000000000 65535 f \n'+offsets.map(n=>String(n).padStart(10,'0')+' 00000 n \n').join('')+'trailer\n<< /Size '+objects.length+' /Root 1 0 R >>\nstartxref\n'+start+'\n%%EOF\n');
+    const bytes=new Uint8Array(length);let cursor=0;
+    for(const chunk of chunks){bytes.set(chunk,cursor);cursor+=chunk.length;}
+    return bytes;
+  }
+
+  function chatArchive(chats,fmt,platform) {
+    const enc=new TextEncoder(), parts=[], directory=[];
+    let offset=0, size=0;
+    const table=Array.from({length:256},(_,c)=>{
+      for(let j=0;j<8;j++) c=c&1 ? (c>>>1)^0xedb88320 : c>>>1;
+      return c;
+    });
+    const header=n=>new DataView(new ArrayBuffer(n));
+    const now=new Date();
+    chats.forEach((c,i)=>{
+      const safe=c.title.replace(/[\\/:*?"<>|\x00-\x1f]/g,'_').slice(0,90).trim();
+      const name=enc.encode(String(i+1).padStart(4,'0')+' - '+safe+'.'+fmt);
+      const single={...c,platform};
+      const text=oneFile(single,c.messages,fmt);
+      const data=fmt==='pdf'?text:enc.encode(text);
+      let crc=-1;
+      for(const b of data) crc=(crc>>>8)^table[(crc^b)&255];
+      const local=header(30), central=header(46);
+      local.setUint32(0,0x04034b50,true);
+      local.setUint16(4,20,true);local.setUint16(6,0x800,true);
+      local.setUint16(10,(now.getHours()<<11)|(now.getMinutes()<<5)|(now.getSeconds()>>1),true);
+      local.setUint16(12,((now.getFullYear()-1980)<<9)|((now.getMonth()+1)<<5)|now.getDate(),true);
+      local.setUint32(14,~crc,true);
+      local.setUint32(18,data.length,true);local.setUint32(22,data.length,true);
+      local.setUint16(26,name.length,true);
+      central.setUint32(0,0x02014b50,true);central.setUint16(4,20,true);
+      new Uint8Array(central.buffer,6,26).set(new Uint8Array(local.buffer,4));
+      central.setUint32(42,offset,true);
+      parts.push(local,name,data);directory.push(central,name);
+      offset+=30+name.length+data.length;size+=46+name.length;
+    });
+    if(chats.length>=65535 || offset+size>=0xffffffff) throw Error('ZIP64');
+    const end=header(22);end.setUint32(0,0x06054b50,true);
+    end.setUint16(8,chats.length,true);end.setUint16(10,chats.length,true);
+    end.setUint32(12,size,true);end.setUint32(16,offset,true);
+    return new Blob([...parts,...directory,end],{type:'application/zip'});
+  }
+  let lastBatchFile=null;
+  function saveBatchFile(filename,content,type) {
+    if(lastBatchFile) URL.revokeObjectURL(lastBatchFile.url);
+    const blob=content instanceof Blob?content:new Blob([content],{type});
+    lastBatchFile={filename,url:URL.createObjectURL(blob)};
+    const a=document.createElement('a');
+    a.href=lastBatchFile.url;a.download=filename;
+    document.body.appendChild(a);a.click();a.remove();
+  }
+
   // Saves text as a file via a temporary link. The URL is released a moment later, once the download has started.
   function downloadBlob(filename, contentStr, mimeType) {
     const blob = new Blob([contentStr], { type: mimeType });
@@ -289,6 +418,7 @@
     const items = [];
     const seen = new Set();
 
+    let pageSize=null, total=null;
     // 1. Standard conversations endpoint
     try {
       const res = await pageFetch(
@@ -298,6 +428,7 @@
       if (res.ok) {
         const data = await res.json();
         const list = (data && data.items) || [];
+        if(Array.isArray(data?.items)) { pageSize=list.length; total=data.total; }
         for (const it of list) {
           if (!it || !it.id || seen.has(it.id)) continue;
           seen.add(it.id);
@@ -367,6 +498,8 @@
       });
     }
 
+    items.pageSize=pageSize;
+    items.total=total;
     return items;
   }
 
@@ -746,15 +879,24 @@
   }
 
   // Gemini uses custom elements (user-query, model-response); we read those.
-  function extractGeminiDom() {
+  function cleanGeminiPrompt(value) {
+    const text=String(value||'').trim();
+    const prefix=/^(?:You said|Você disse)\s*:?\s*/i.exec(text);
+    if(!prefix)return text;
+    const rest=text.slice(prefix[0].length);
+    const mid=Math.floor(rest.length/2);
+    const first=rest.slice(0,mid).trimEnd();
+    return first && first===rest.slice(mid).trimStart()?first:text;
+  }
+  function extractGeminiDom(withThinking=includeThinking) {
     const titleEl = document.querySelector('.conversation-title, [data-test-id="conversation-title"]');
     const title = (
       (titleEl && titleEl.textContent) ||
       (document.title || 'Gemini Conversation').replace(/\s*[-|]\s*(Google\s+)?Gemini\s*$/i, '')
     ).trim();
 
-    const userEls = filterTopLevel(Array.from(document.querySelectorAll('user-query, .user-query-container, [data-test-id="user-query"]')));
-    const modelEls = filterTopLevel(Array.from(document.querySelectorAll('model-response, .model-response-text, [data-test-id="model-response"]')));
+    const userEls = filterTopLevel(Array.from(document.querySelectorAll('user-query, .user-query-container, [data-test-id="user-query"], .query-text')));
+    const modelEls = filterTopLevel(Array.from(document.querySelectorAll('model-response, .model-response-text, [data-test-id="model-response"], message-content')));
 
     const all = [
       ...userEls.map((node) => ({ role: 'user', node })),
@@ -769,8 +911,30 @@
         role === 'user'
           ? (node.querySelector('.query-text, .user-query-bubble-with-background, p') || node)
           : (node.querySelector('message-content, .markdown, .model-response-text') || node);
-      const markdown = domToMarkdown(target);
-      const plain = (target.textContent || '').trim();
+      const summarySelector='model-thoughts, .thoughts-content, .thoughts-container, [data-test-id="thoughts-content"], [data-test-id="thinking-summary"]';
+      if(node.closest(summarySelector)) continue;
+      const summaries=role==='assistant'?filterTopLevel(Array.from(node.querySelectorAll(summarySelector))):[];
+      let clean=target;
+      if(summaries.length){
+        const answer=Array.from(node.querySelectorAll('message-content, .markdown, .model-response-text')).find(el=>!el.closest(summarySelector));
+        clean=(answer||node).cloneNode(true);
+        clean.querySelectorAll(summarySelector).forEach(n=>n.remove());
+      }
+      let markdown=domToMarkdown(clean);
+      let plain=(clean.textContent||'').trim();
+      if(role==='user'){
+        const fixed=cleanGeminiPrompt(plain);
+        if(fixed!==plain){plain=fixed;markdown=fixed;}
+        else markdown=cleanGeminiPrompt(markdown);
+      }
+      if(withThinking && summaries.length){
+        const text=summaries.map(n=>(n.innerText||n.textContent||'').trim()).filter(Boolean).join('\n');
+        if(text){
+          const label=gemText('Raciocínio','Reasoning');
+          markdown='**'+label+'**\n\n'+text+'\n\n'+(markdown||plain);
+          plain=label+'\n'+text+'\n\n'+plain;
+        }
+      }
       if (markdown || plain) messages.push({ role, markdown: markdown || plain, plain: plain || markdown });
     }
     return { title: title || 'Gemini Conversation', messages };
@@ -870,7 +1034,7 @@
     const lines = [];
     if (withFrontmatter) {
       lines.push('---');
-      lines.push(`title: "${conv.title.replace(/"/g, '\\"')}"`);
+      lines.push('title: '+JSON.stringify(conv.title));
       lines.push(`platform: ${conv.platform.name}`);
       lines.push(`url: ${conv.url}`);
       lines.push(`exported_at: ${conv.exportedAt}`);
@@ -1137,6 +1301,54 @@
       padding: 5px 8px; border: 1px solid #cfd6e1; border-radius: 7px; font-size: 11.5px;
       font-weight: 600; background: #fff; color: #181c24; font-family: inherit; max-width: 155px;
     }
+    .ai-ce-actions,.ai-ce-download,.ai-ce-modes,.ai-ce-pair {display:flex;align-items:center;gap:5px}
+    .ai-ce-actions {flex:1 0 100%;flex-wrap:wrap;gap:8px;padding-top:2px}
+    .ai-ce-download {margin-left:0;flex-wrap:wrap;gap:8px}
+    .ai-ce-modes {padding:4px;border-radius:10px;background:#eef1f8;gap:2px}
+    .ai-ce-pair {padding-right:4px;border-radius:7px;gap:0}
+    .ai-ce-modes .ai-ce-btn {color:#485368;background:transparent;border:0;min-height:31px}
+    .ai-ce-modes .ai-ce-pair.active,.ai-ce-modes>.ai-ce-btn[aria-pressed="true"] {background:white;color:#4338ca;box-shadow:0 1px 4px #24295924}
+    .ai-ce-pair.active button {color:#4338ca}
+    #ai-ce-modal .ai-ce-qty {appearance:auto;box-sizing:border-box;width:56px;height:26px;background:#fff;border:1px solid #ccd2e2;font:600 13px system-ui;border-radius:5px;text-align:center;color:#1d2645}
+    #ai-ce-modal input[type="checkbox"] {appearance:auto!important;display:inline-block!important;position:static!important;opacity:1!important;width:16px!important;height:16px!important;accent-color:#5046df;cursor:pointer;flex-shrink:0;margin:0 3px}
+    #ai-ce-modal .ai-ce-download .ai-ce-select {height:35px;max-width:190px;appearance:auto;padding:0 6px}
+    #ai-ce-modal .ai-ce-download .ai-ce-btn {height:35px;padding:0 16px;font-size:13px}
+    #ai-ce-modal .ai-ce-reset {border:0;color:#5346cf;background:transparent}
+    #ai-ce-modal .ai-ce-reset[hidden] {display:none}
+    #ai-ce-modal .ai-ce-actions :focus-visible {outline:2px solid #5e55e9;outline-offset:2px}
+    #ai-ce-modal .ai-ce-save-again {font-size:12px;font-weight:600;color:#4338ca;text-decoration:underline}
+    #ai-ce-site-hide {appearance:none;font:600 16px system-ui;border:0;border-radius:6px;padding:2px 6px;cursor:pointer;color:inherit;background:transparent}
+    #ai-ce-site-hide:hover {background:#8882}
+    @media(max-width:860px){.ai-ce-download{margin-left:0}.ai-ce-actions{justify-content:space-between}.ai-ce-header{flex-wrap:wrap}}
+    #ai-ce-modal .ai-ce-actions {align-items:center;gap:6px}
+    #ai-ce-modal .ai-ce-download {flex:1 0 100%;justify-content:flex-end;align-items:center;gap:10px;border-top:1px solid #e8eaf2;padding-top:8px}
+    #ai-ce-modal .ai-ce-content-options {display:flex;gap:12px;align-items:center;flex-wrap:wrap;margin-right:2px}
+    #ai-ce-modal .ai-ce-field {display:flex;align-items:center;gap:6px;color:#525e76;font:500 12px system-ui}
+    #ai-ce-modal .ai-ce-select {max-width:245px;appearance:auto}
+    #ai-ce-modal .ai-ce-check {white-space:nowrap}
+    #ai-ce-modal .ai-ce-body {overflow-anchor:none}
+    #ai-ce-modal .ai-ce-yaml[hidden],#ai-ce-modal .ai-ce-field>span {display:none!important}
+    #ai-ce-modal .ai-ce-download {padding-top:6px;gap:8px}
+    #ai-ce-modal .ai-ce-bar {gap:6px;padding:7px 13px;justify-content:flex-start}
+    #ai-ce-modal .ai-ce-list {gap:4px}
+    #ai-ce-modal .ai-ce-chat-row {padding:6px 10px}
+    #ai-ce-modal .ai-ce-download .ai-ce-select {height:32px}
+    #ai-ce-modal .ai-ce-content-options {gap:7px;margin-right:2px}
+    #ai-ce-modal .ai-ce-download {justify-content:flex-start;gap:7px}
+    #ai-ce-modal .ai-ce-download .ai-ce-btn {padding:0 12px;height:32px}
+    #ai-ce-modal .ai-ce-single {flex:0 1 auto;border:0;padding:0;max-width:100%}
+    #ai-ce-modal .ai-ce-note {flex:1 1 100%;font-size:11.5px;line-height:1.4;color:#394778;background:#f2f5ff;border-radius:6px;padding:5px 9px}
+    #ai-ce-modal .ai-ce-check {gap:3px}
+    @media(max-width:850px){#ai-ce-modal .ai-ce-single {flex-basis:100%}}
+    #ai-ce-modal .ai-ce-field {min-width:0}
+    #ai-ce-modal .ai-ce-single {margin:0}
+    #ai-ce-modal .ai-ce-body {min-height:80px}
+    #ai-ce-modal .ai-ce-help-strip {padding:5px 13px}
+    #ai-ce-modal .ai-ce-header {padding:7px 13px}
+    #ai-ce-modal .ai-ce-modes {padding:2px}
+    #ai-ce-modal .ai-ce-bar>.ai-ce-select {max-width:185px}
+    #ai-ce-modal .ai-ce-bar>.ai-ce-search {flex:1 1 160px;min-width:110px}
+    @media(max-width:680px){#ai-ce-modal .ai-ce-bar {max-height:38vh;overflow:auto}#ai-ce-modal .ai-ce-header {flex-wrap:wrap}}
     .ai-ce-num-wrap {
       display: inline-flex; align-items: center; gap: 4px; background: #fff;
       border: 1px solid #cfd6e1; border-radius: 7px; padding: 2px 4px 2px 7px; font-size: 11.5px; color: #475569; font-weight: 600;
@@ -1285,7 +1497,7 @@
   let searchQuery = '';
   let includeUser = true;
   let includeAssistant = true;
-  let withFrontmatter = readPref(STORAGE_KEYS.yamlFrontmatter, false);
+  let withFrontmatter = readPref(STORAGE_KEYS.yamlFrontmatter, true);
   let includeThinking = readPref(STORAGE_KEYS.includeThinking, false);
   let btnHidden = readPref(STORAGE_KEYS.btnHidden, false);
   let kofiDismissed = readPref(STORAGE_KEYS.kofiDismissed, false);
@@ -1299,8 +1511,9 @@
   let isLoadingChats = false;
   let isBatchExporting = false;
   let batchStopRequested = false;
+  let batchProgress="";
   let batchStatus = '';
-  let chatgptOffset = 0;
+  let chatgptOffset = 0, gptDone = false;
 
   let launcher = null;
   let backdrop = null;
@@ -1328,10 +1541,11 @@
   // What the help strip says when nothing is hovered: counts for the current tab.
   function defaultHelpText() {
     if (activeTab === 'all') {
+      if(isBatchExporting && batchProgress){setHelp('',batchStatus);return;}
       const n = selectedChatIds.size;
       setHelp(
         n ? t(n === 1 ? 'ai_help_selected_one' : 'ai_help_selected_other', n) : t('ai_help_found', allChats.length),
-        batchStatus || t('ai_help_batch_default')
+        batchStatus || gemText('Escolha os chats e o formato para baixar.','Choose chats and a download format.')
       );
       return;
     }
@@ -1356,6 +1570,17 @@
   }
 
   // The floating pill shown when the native placement can't find a spot. It can collapse into a small edge tab.
+  function updateVisibility(b) {
+    if(!b) return;
+    b.textContent=btnHidden?gemText('Mostrar botão','Show button'):gemText('Ocultar botão','Hide button');
+    b.title=gemText('Botão Exportar chat neste site. Use o ícone da extensão para voltar.','Export chat button on this site. Reopen via the extension icon.');
+  }
+  function setLauncherHidden(value) {
+    btnHidden=value;writePref(STORAGE_KEYS.btnHidden,value);
+    for(const id of ['ai-ce-site-hide','ai-ce-header-btn','ai-ce-sidebar-btn'])document.getElementById(id)?.remove();
+    updateVisibility(document.getElementById('ai-ce-visibility'));
+    renderLauncher();syncPlacement();
+  }
   function renderLauncher() {
     if (!launcher) return;
     launcher.replaceChildren();
@@ -1380,9 +1605,7 @@
     hideBtn.type = 'button';
     hideBtn.onclick = (e) => {
       e.stopPropagation();
-      btnHidden = true;
-      writePref(STORAGE_KEYS.btnHidden, true);
-      renderLauncher();
+      setLauncherHidden(true);
     };
     pill.append(openBtn, hideBtn);
     launcher.appendChild(pill);
@@ -1432,87 +1655,66 @@
   }
 
   // Builds the toolbar of the 'Current Chat' tab; the message list is drawn by renderCurrentMessages.
+  const formats=['md','txt','pdf','json','html'];
+  function yamlControl(busy) {
+    const label=el('label','ai-ce-check ai-ce-yaml');
+    const cb=el('input');cb.type='checkbox';cb.checked=withFrontmatter;cb.disabled=busy;
+    label.title=gemText('YAML adiciona título, origem, data e quantidade de mensagens no início do Markdown.','YAML adds title, source, date and message count at the top of Markdown.');
+    cb.title=label.title;cb.setAttribute('aria-label',label.title);
+    cb.onchange=()=>{withFrontmatter=cb.checked;writePref(STORAGE_KEYS.yamlFrontmatter,cb.checked);};
+    label.append(cb,document.createTextNode('YAML'));return label;
+  }
+  function searchButton(action,busy=false){
+    const b=el('button','ai-ce-btn',gemText('Buscar','Search'));b.type='button';b.disabled=busy;
+    b.title=gemText('Aplicar a busca e localizar os resultados disponíveis.','Apply the search and find available results.');
+    b.onclick=action;return b;
+  }
   function renderCurrentTab() {
-    controlsBar.replaceChildren();
-    bodyArea.replaceChildren();
-
-    const search = el('input', 'ai-ce-search');
-    search.type = 'search';
-    search.value = searchQuery;
-    search.placeholder = t('ai_search_messages');
-    search.oninput = () => {
-      searchQuery = search.value;
-      renderCurrentMessages();
+    controlsBar.replaceChildren();bodyArea.replaceChildren();
+    const L=gemText,search=el('input','ai-ce-search');
+    search.type='search';search.value=searchQuery;search.placeholder=t('ai_search_messages');
+    search.setAttribute('aria-label',search.placeholder);
+    const apply=()=>{searchQuery=search.value;renderCurrentMessages();};
+    search.oninput=apply;search.onkeydown=e=>{if(e.key==='Enter')apply();};
+    const refresh=el('button','ai-ce-btn','↻');refresh.type='button';refresh.title=t('ai_help_refresh_body');
+    refresh.onclick=()=>loadCurrentChat();
+    const row=el('div','ai-ce-download ai-ce-single');
+    const contents=contentOptions(false,isBatchExporting,renderCurrentMessages);
+    const yaml=yamlControl(isBatchExporting);
+    const format=el('select','ai-ce-select');
+    format.setAttribute('aria-label',L('Formato','Format'));format.title=L('Formato do arquivo','File format');
+    for(const value of formats){
+      const opt=el('option','',value.toUpperCase());opt.value=value;opt.selected=value===batchFormat;format.appendChild(opt);
+    }
+    format.disabled=isBatchExporting;
+    const sync=()=>{yaml.hidden=batchFormat!=='md';};
+    format.onchange=()=>{batchFormat=format.value;sync();};sync();
+    const copy=el('button','ai-ce-btn',t('ai_copy_md'));copy.type='button';copy.title=t('ai_help_copy_body');
+    copy.onclick=async()=>{
+      const msgs=getFilteredMessages();if(!msgs.length||isLoadingCurrent)return;
+      const ok=await copyToClipboard(formatMarkdownExport(convData,msgs,withFrontmatter));
+      flashButton(copy,ok?t('ai_flash_copied'):t('ai_flash_failed'));
     };
-
-    const mkCheck = (label, checked, onChange) => {
-      const lbl = el('label', 'ai-ce-check');
-      const cb = document.createElement('input');
-      cb.type = 'checkbox';
-      cb.checked = checked;
-      cb.onchange = () => onChange(cb.checked);
-      lbl.append(cb, document.createTextNode(label));
-      return lbl;
+    const save=el('button','ai-ce-btn ai-ce-btn-primary',L('Baixar chat','Download chat'));save.type='button';
+    save.title=L('Baixar apenas as mensagens visíveis no filtro.','Download only the messages matching the filter.');
+    save.onclick=()=>{
+      const msgs=getFilteredMessages();if(!msgs.length||isLoadingCurrent)return;
+      const data=oneFile(convData,msgs,batchFormat);
+      downloadBlob(safeFilename(convData.title)+'.'+batchFormat,data,mimeFor(batchFormat));
+      flashButton(save,t('ai_flash_saved'));
     };
-
-    const userChk = mkCheck(t('ai_chk_user'), includeUser, (v) => { includeUser = v; renderCurrentMessages(); });
-    const asstChk = mkCheck(t('ai_chk_ai'), includeAssistant, (v) => { includeAssistant = v; renderCurrentMessages(); });
-    const thinkChk = mkCheck(t('ai_chk_thinking'), includeThinking, (v) => {
-      includeThinking = v;
-      writePref(STORAGE_KEYS.includeThinking, v);
-      loadCurrentChat();
-    });
-    thinkChk.title = t('ai_thinking_tip');
-    const fmChk = mkCheck('YAML', withFrontmatter, (v) => { withFrontmatter = v; writePref(STORAGE_KEYS.yamlFrontmatter, v); });
-
-    const btnGroup = el('div', 'ai-ce-btn-group');
-    const makeBtn = (label, cls, helpTitle, helpBody, onClick) => {
-      const b = el('button', 'ai-ce-btn' + (cls ? ' ' + cls : ''), label);
-      b.type = 'button';
-      b.title = helpBody;
-      b.onmouseenter = () => setHelp(helpTitle, helpBody);
-      b.onfocus = () => setHelp(helpTitle, helpBody);
-      b.onclick = onClick;
-      return b;
-    };
-
-    const copyMd = makeBtn(t('ai_copy_md'), 'ai-ce-btn-primary', t('ai_help_copy_title'), t('ai_help_copy_body'), async () => {
-      const msgs = getFilteredMessages();
-      if (!msgs.length) return;
-      const ok = await copyToClipboard(formatMarkdownExport(convData, msgs, withFrontmatter));
-      flashButton(copyMd, ok ? t('ai_flash_copied') : t('ai_flash_failed'));
-    });
-    const dlMd = makeBtn('.md', '', t('ai_help_md_title'), t('ai_help_md_body'), () => {
-      const msgs = getFilteredMessages();
-      if (!msgs.length) return;
-      downloadBlob(`${safeFilename(convData.title)}.md`, formatMarkdownExport(convData, msgs, withFrontmatter), 'text/markdown;charset=utf-8');
-      flashButton(dlMd, t('ai_flash_saved'));
-    });
-    const dlTxt = makeBtn('.txt', '', t('ai_help_txt_title'), t('ai_help_txt_body'), () => {
-      const msgs = getFilteredMessages();
-      if (!msgs.length) return;
-      downloadBlob(`${safeFilename(convData.title)}.txt`, formatPlainExport(convData, msgs), 'text/plain;charset=utf-8');
-      flashButton(dlTxt, t('ai_flash_saved'));
-    });
-    const dlJson = makeBtn('.json', '', t('ai_help_json_title'), t('ai_help_json_body'), () => {
-      const msgs = getFilteredMessages();
-      if (!msgs.length) return;
-      downloadBlob(`${safeFilename(convData.title)}.json`, formatJsonExport(convData, msgs), 'application/json;charset=utf-8');
-      flashButton(dlJson, t('ai_flash_saved'));
-    });
-    const dlHtml = makeBtn('.html', '', t('ai_help_html_title'), t('ai_help_html_body'), () => {
-      const msgs = getFilteredMessages();
-      if (!msgs.length) return;
-      downloadBlob(`${safeFilename(convData.title)}.html`, formatHtmlExport(convData, msgs), 'text/html;charset=utf-8');
-      flashButton(dlHtml, t('ai_flash_saved'));
-    });
-    const refreshBtn = makeBtn('↻', '', t('ai_help_refresh_title'), t('ai_help_refresh_body'), () => loadCurrentChat());
-
-    btnGroup.onmouseleave = () => defaultHelpText();
-    btnGroup.append(copyMd, dlMd, dlTxt, dlJson, dlHtml, refreshBtn);
-    controlsBar.append(search, userChk, asstChk, thinkChk, fmChk, btnGroup);
-
-    renderCurrentMessages();
+    contents.appendChild(yaml);row.append(contents,copy,format,save);
+    controlsBar.append(search,searchButton(apply),refresh,row);renderCurrentMessages();
+  }
+  function mimeFor(fmt){
+    return {pdf:'application/pdf',html:'text/html;charset=utf-8',txt:'text/plain;charset=utf-8',json:'application/json;charset=utf-8',md:'text/markdown;charset=utf-8'}[fmt];
+  }
+  function oneFile(c,msgs,fmt){
+    if(fmt==='pdf')return chatPdf([{...c,messages:msgs,platform:c.platform.name}]);
+    if(fmt==='txt')return formatPlainExport(c,msgs);
+    if(fmt==='json')return formatJsonExport(c,msgs);
+    if(fmt==='html')return formatHtmlExport(c,msgs);
+    return formatMarkdownExport(c,msgs,withFrontmatter);
   }
 
   // Draws the message cards, or an explanation of why there are none.
@@ -1568,6 +1770,9 @@
   // Infers a Project / Gem / Notebook label from a sidebar link's URL or nearest section heading.
   function detectSidebarGroup(linkEl, href, platformId) {
     if (platformId === 'gemini') {
+      const container=linkEl.closest('[data-project-name],[data-gem-name],[data-notebook-name]');
+      const project=container?.getAttribute('data-project-name') || container?.getAttribute('data-gem-name') || container?.getAttribute('data-notebook-name');
+      if(project) return project.trim();
       const gemMatch = href.match(/\/gem\/([^/?#]+)/i);
       if (gemMatch) {
         return `Gem (${decodeURIComponent(gemMatch[1]).slice(0, 12)})`;
@@ -1594,9 +1799,183 @@
     return 'General';
   }
 
+  const gemApi = typeof browser !== 'undefined' ? browser : chrome;
+  const gemPorts = new Set();
+
+  const gemRoute = /^\/(?:u\/\d+\/)?(?:app|gem\/[\w-]+|notebook\/[\w-]+)\/[\w-]+\/?$/;
+  const gemText = (pt,en) => uiLocale().startsWith('pt') ? pt : en;
+  const sideSelector='nav,aside,bard-sidenav,conversations-list,mat-nav-list,mat-sidenav,[role="navigation"],[data-test-id="conversation-list"],.conversation-items-container';
+  function gemLinks() {
+    const links=new Map(), names=new Map();
+    for(const entry of document.querySelectorAll('a[href*="/gem/"],a[href*="/notebook/"]')){
+      if(entry.closest('message-content,model-response,user-query,#ai-ce-backdrop'))continue;
+      const match=(entry.getAttribute('href')||'').match(/\/(gem|notebook)\/([\w-]+)\/?(?:[?#].*)?$/);
+      const title=entry.textContent.trim();
+      if(match && title)names.set(match[1]+'/'+match[2],title);
+    }
+    const nodes=document.querySelectorAll('a[href], [data-conversation-id], [data-chat-id], [routerlink]');
+    for(const node of nodes) {
+      if(node.closest('model-response,user-query,message-content,.ai-ce-chat-row,#ai-ce-backdrop')) continue;
+      const side=node.closest(sideSelector);
+      const id=node.getAttribute('data-conversation-id') || node.getAttribute('data-chat-id');
+      let href=node.getAttribute('href') || node.getAttribute('routerlink');
+      if(!href && side && id && /^[\w-]+$/.test(id)) href=(location.pathname.match(/^\/u\/\d+/)?.[0]||'')+'/app/'+id.replace(/^c_/,'');
+      if(!href) continue;
+      let url;
+      try {url=new URL(href,location.href)} catch {continue}
+      if(url.origin!==location.origin || !gemRoute.test(url.pathname) || url.username || url.password) continue;
+      url.hash='';
+      const title=(node.querySelector('.conversation-title')?.textContent || node.textContent.trim() || node.getAttribute('aria-label') || node.title || '').replace(/\s+/g,' ').trim();
+      if(!title || /\/(?:library|gems|settings|scheduled|notebooks|activity|explore|extensions|saved|new)\/?$/i.test(url.pathname)) continue;
+      const key=url.pathname.replace(/\/$/,'');
+      const group=url.pathname.match(/\/((?:gem|notebook)\/[\w-]+)\//);
+      const project=(group && names.get(group[1])) || detectSidebarGroup(node,url.pathname,'gemini');
+      if(!links.has(key)) links.set(key,{id:url.href,url:url.href,title,project,updated:t('ai_sidebar'),node});
+    }
+    return links;
+  }
+  function gemScroller(links) {
+    const roots=[...Array.from(links.values(),x=>x.node.parentElement).slice(0,6),...document.querySelectorAll('conversations-list, bard-sidenav, infinite-scroller.chat-list, [data-test-id="conversation-list"]')];
+    for (const root of roots) {
+      for(let e=root;e && e!==document.body && e!==document.documentElement;e=e.parentElement) {
+        if(e.clientHeight && e.scrollHeight>e.clientHeight+2 && /auto|scroll|overlay/.test(getComputedStyle(e).overflowY)) return e;
+      }
+    }
+  }
+  async function scanGemini(limit=0) {
+    let links=gemLinks();
+    const scroller=gemScroller(links),start=scroller?.scrollTop;
+    const previous=allChats;
+    const found=new Map(),deadline=Date.now()+(limit===Infinity||limit>100?120000:15000);
+    let stalled=0,partial=false, bottomChecks=0, lastHeight=0;
+    try {
+      if(scroller && start>0) {
+        scroller.scrollTop=0;
+        await sleep(160);
+        links=gemLinks();
+      }
+      for(let round=0; !batchStopRequested; round++) {
+        const before=found.size;
+        for(const [key,{node,...item}] of links) found.set(key,item);
+        allChats=Array.from(found.values());
+        if(!limit || getFilteredChats().length>=limit) break;
+        stalled=before===found.size ? stalled+1 : 0;
+        const bottom=scroller && scroller.scrollTop+scroller.clientHeight>=scroller.scrollHeight-3;
+        bottomChecks=bottom && before===found.size && lastHeight===scroller.scrollHeight?bottomChecks+1:0;
+        lastHeight=scroller?.scrollHeight||0;
+        const waiting=document.querySelector('bard-sidenav [role="progressbar"], conversations-list mat-spinner, conversations-list [aria-busy="true"]');
+        if(!scroller || (bottomChecks>=9 && !waiting) || (stalled>=18 && !bottom) || Date.now()>=deadline || round>=900) {
+          partial=!!scroller && (scroller.scrollTop+scroller.clientHeight<scroller.scrollHeight-3 || Date.now()>=deadline || round>=900 || !!waiting);
+          break;
+        }
+        batchStatus=gemText('Procurando conversas… ','Scanning chats… ')+found.size;
+        defaultHelpText();
+        const old=scroller.scrollTop;
+        if(bottom && (bottomChecks===3 || bottomChecks===7)) {
+          scroller.scrollTop=Math.max(0,old-60);await sleep(100);
+        }
+        scroller.scrollTop=Math.min(scroller.scrollHeight-scroller.clientHeight,old+Math.floor(scroller.clientHeight*0.9));
+        await sleep(scroller.scrollTop>old+1?110:470);
+        links=gemLinks();
+      }
+    } finally {
+      if(scroller && scroller.scrollTop!==start) scroller.scrollTop=start;
+    }
+    if(limit && previous.length && (limit!==Infinity || batchStopRequested || partial || !found.size)) {
+      const seen=new Set(allChats.map(c=>c.id));
+      allChats.push(...previous.filter(c=>!seen.has(c.id)));
+    }
+    const ids=new Set(allChats.map(c=>c.id));
+    for(const id of selectedChatIds) if(!ids.has(id)) selectedChatIds.delete(id);
+    batchStatus=!allChats.length ? gemText('Nenhum link de conversa detectado. Abra a barra lateral e reexamine.','No chat links detected. Open the sidebar and rescan.') :
+      partial ? gemText('Busca parcial. Mostrando os chats encontrados.','Partial scan. Showing found chats.') :
+      gemText('Confira os chats encontrados antes de baixar.','Review the chats found before downloading.');
+    return !batchStopRequested && activeTab==='all' && allChats.length>0;
+  }
+  // The extension background polls the document. Hidden tabs may throttle timers.
+  let gemSample={path:'',signature:'',since:0};
+  function sampleGemini(url,withThinking) {
+    const key=p=>p.replace(/^\/u\/\d+/,'').replace(/\/$/,'');
+    if(key(location.pathname)!==key(new URL(url).pathname)) return {wait:'route'};
+    const verification=document.querySelector('iframe[src*="recaptcha/api2/bframe"],iframe[src*="recaptcha/enterprise/bframe"],#captcha-form');
+    if(verification && verification.getClientRects().length && getComputedStyle(verification).visibility==='visible' && verification.getBoundingClientRect().height>30) return {wait:'verification'};
+    const els=document.querySelectorAll('user-query,model-response,.user-query-container,.model-response-text,[data-test-id="user-query"],[data-test-id="model-response"],.query-text,message-content');
+    if(!els.length) return {wait:'empty'};
+    let scroller=els[0].parentElement;
+    while(scroller && scroller!==document.body && !(scroller.scrollHeight>scroller.clientHeight && /auto|scroll/.test(getComputedStyle(scroller).overflowY))) scroller=scroller.parentElement;
+    if(scroller && scroller!==document.body && scroller.scrollTop>0) scroller.scrollTop=0;
+    const signature=[els.length,els[0].textContent.slice(0,120),els[els.length-1].textContent.length,scroller?.scrollHeight].join('|');
+    if(gemSample.signature!==signature || gemSample.path!==url) gemSample={path:url,signature,since:Date.now()};
+    if(Date.now()-gemSample.since<(withThinking?1550:950)) return {wait:'loading'};
+    const {messages}=extractGeminiDom(withThinking);
+    if(!messages.length) return {wait:'empty'};
+    if(!messages.some(m=>m.role==='assistant')) return {wait:'no-response'};
+    return {messages,url};
+  }
+  if(location.hostname==='gemini.google.com') gemApi.runtime.onMessage.addListener((msg,sender,respond)=>{
+    if(msg?.type!=='SAUDA_GEMINI_READ' || sender.id!==gemApi.runtime.id) return;
+    if(msg.helper && !document.getElementById('ai-ce-helper-status')){
+      const note=el('div','',gemText('SaudaLabs · Exportação do Gemini em andamento. Esta janela troca de chat automaticamente.','SaudaLabs · Gemini export running. This window switches chats automatically.'));
+      note.id='ai-ce-helper-status';
+      note.style.cssText='position:fixed;bottom:12px;left:12px;max-width:85vw;z-index:2147483647;pointer-events:none;padding:9px 13px;border-radius:9px;background:#353090;color:white;font:600 12px/1.4 system-ui';
+      document.body.appendChild(note);
+    }
+    try { respond(sampleGemini(msg.url,!!msg.withThinking)); } catch (_) { respond({error:'extract'}); }
+    return false;
+  });
+  let gemConnection=null;
+  const pendingGem=new Map();
+  function closeGemSession(){
+    const port=gemConnection;gemConnection=null;
+    if(port) {try{port.disconnect();}catch(_){}}
+    for(const cancel of [...gemPorts])cancel();
+  }
+  function fetchGemini(item) {
+    if(!gemConnection) {
+      const port=gemApi.runtime.connect({name:'sauda-gemini-batch'});
+      gemConnection=port;
+      port.onDisconnect.addListener(()=>{if(port===gemConnection) closeGemSession();});
+      port.onMessage.addListener(data=>{
+        if(data.progress) {
+          batchStatus=(data.progress==='verification'?gemText('Verifique a janela do Google.','Check the Google window.'):gemText('Janela auxiliar ativa.','Helper window active.'))+' '+batchProgress;
+          if(activeTab==='all') defaultHelpText();
+          return;
+        }
+        pendingGem.get(data.key)?.(data);
+      });
+    }
+    return new Promise((resolve,reject)=>{
+      const key=item.id;
+      const cancel=()=>finish({error:'connection'});
+      const timer=setTimeout(()=>finish({error:'timeout'}),240000);
+      function finish(data) {
+        if(!gemPorts.delete(cancel))return;
+        clearTimeout(timer);pendingGem.delete(key);
+        if(data?.url===item.url && data.messages?.length)resolve({title:item.title,url:item.url,messages:data.messages});
+        else reject(Object.assign(Error(data?.error||'connection'),{stopped:batchStopRequested}));
+      }
+      gemPorts.add(cancel);pendingGem.set(key,finish);
+      try {gemConnection.postMessage({key,url:item.url,withThinking:includeThinking});}catch(_){cancel();}
+    });
+  }
+
   // Fills the 'All Chats' tab: by API on ChatGPT and Claude, by scanning sidebar links elsewhere.
-  async function loadAllChatsList(append = false) {
+  async function loadAllChatsList(append = false, limit = 0) {
     const platform = detectPlatform();
+    if (isLoadingChats || isBatchExporting) return;
+    if (platform.id === 'gemini') {
+      isLoadingChats=true;
+      batchStopRequested=false;
+      renderAllTab();
+      try { return await scanGemini(limit); }
+      catch (_) { batchStatus=t('ai_batch_load_failed',platform.name); return false; }
+      finally {
+        isLoadingChats=false;
+        batchStopRequested=false;
+        if (activeTab==='all') renderAllTab();
+      }
+      return;
+    }
     if (!platform.supportsBatchApi) {
       // Fallback: collect visible sidebar chat links for Gemini / Grok / Perplexity
       const seen = new Set();
@@ -1634,33 +2013,46 @@
     }
 
     isLoadingChats = true;
-    batchStatus = t('ai_batch_loading', platform.name);
-    renderAllChatsList();
+    batchStopRequested=false;
+    batchStatus=t('ai_batch_loading',platform.name);
+    renderAllTab();
 
     try {
       if (platform.id === 'chatgpt') {
-        if (!append) chatgptOffset = 0;
-        const batch = await listChatGptConversations(chatgptOffset, 50);
-        if (append) {
-          const existing = new Set(allChats.map((c) => c.id));
-          for (const it of batch) {
-            if (!existing.has(it.id)) allChats.push(it);
-          }
-        } else {
-          allChats = batch;
+        if(!append) {chatgptOffset=0;gptDone=false;}
+        const ids=new Set(allChats.map(c=>c.id));
+        const pages=new Set();
+        while(!gptDone && !batchStopRequested) {
+          const batch=await listChatGptConversations(chatgptOffset,50);
+          if(batchStopRequested) break;
+          const pageSize=batch.pageSize;
+          const signature=batch.map(c=>c.id).join('|');
+          if(pages.has(signature) && pageSize) throw Error('Repeated page');
+          pages.add(signature);
+          for(const c of batch) if(!ids.has(c.id)){ids.add(c.id);allChats.push(c);}
+          if(pageSize==null) throw Error('Missing conversation list');
+          chatgptOffset+=pageSize;
+          gptDone=pageSize===0 || (Number.isFinite(batch.total) ? chatgptOffset>=batch.total : pageSize<50);
+          if(!limit || getFilteredChats().length>=limit || gptDone) break;
+          batchStatus=gemText('Carregadas: ','Loaded: ')+allChats.length;
+          defaultHelpText();
+          await sleep(180);
         }
-        chatgptOffset += 50;
-      } else if (platform.id === 'claude') {
-        allChats = await listClaudeConversations();
+      } else if(platform.id==='claude') {
+        const list=await listClaudeConversations();
+        if(!list.length && allChats.length) throw Error('Claude unavailable');
+        if(!batchStopRequested) allChats=list;
       }
-      batchStatus = allChats.length
-        ? t('ai_batch_loaded', allChats.length)
-        : t('ai_batch_none', platform.name);
+      batchStatus=batchStopRequested ? gemText('Busca interrompida.','Scan stopped.') :
+        allChats.length ? t('ai_batch_loaded',allChats.length) : t('ai_batch_none',platform.name);
+      return !batchStopRequested && activeTab==='all' && allChats.length>0;
     } catch (_) {
-      batchStatus = t('ai_batch_load_failed', platform.name);
+      batchStatus=t('ai_batch_load_failed',platform.name);
+      return false;
     } finally {
-      isLoadingChats = false;
-      renderAllTab();
+      isLoadingChats=false;
+      batchStopRequested=false;
+      if(activeTab==='all') renderAllTab();
     }
   }
 
@@ -1678,16 +2070,8 @@
   async function selectLatestN(n) {
     const platform = detectPlatform();
     const target = Math.max(1, parseInt(n, 10) || 20);
-    // On ChatGPT, auto-load more pages if user requested more chats than loaded so far
-    if (platform.id === 'chatgpt' && selectedProject === 'ALL' && !batchSearch.trim()) {
-      let guard = 0;
-      while (allChats.length < target && guard < 6) {
-        const before = allChats.length;
-        await loadAllChatsList(true);
-        if (allChats.length === before) break;
-        guard++;
-      }
-    }
+    if(platform.id==='gemini' && getFilteredChats().length<target && !await loadAllChatsList(false,target)) return;
+    if(platform.id==='chatgpt' && getFilteredChats().length<target && !gptDone && !await loadAllChatsList(true,target)) return;
     selectedChatIds.clear();
     const matching = getFilteredChats().filter((c) => !c.sidebarOnly);
     matching.slice(0, target).forEach((c) => selectedChatIds.add(c.id));
@@ -1732,52 +2116,77 @@
     return text;
   }
 
-  // Fetches the checked chats one by one (with a short pause), then bundles them into one MD, TXT or JSON file.
+  // Fetches the checked chats with two workers, then bundles them into one MD, TXT or JSON file.
   async function runBatchExport(fmt) {
-    if (isBatchExporting) return;
+    if (isBatchExporting || isLoadingChats) return;
     const platform = detectPlatform();
-    const chosen = allChats.filter((c) => selectedChatIds.has(c.id) && !c.sidebarOnly);
+    const chosen = getFilteredChats().filter((c) => selectedChatIds.has(c.id) && !c.sidebarOnly);
     if (!chosen.length) return;
 
+    batchProgress='';
     isBatchExporting = true;
     batchStopRequested = false;
+    renderAllTab();
     const exported = [];
     const failed = [];
+    let issue="";
     const empty = [];
     let attempted = 0;
 
     try {
-      for (let i = 0; i < chosen.length; i++) {
-        if (batchStopRequested) break;
-        const item = chosen[i];
-        attempted++;
-        batchStatus = t('ai_batch_fetching', i + 1, chosen.length, item.title.slice(0, 42));
-        defaultHelpText();
-        try {
-          const conv = await fetchBatchChat(platform, item.id);
-          if (conv && conv.messages && conv.messages.length > 0) {
-            exported.push({ ...conv, project: item.project || 'General', platform: platform.name, exportedAt: new Date().toISOString() });
-          } else {
-            empty.push(item.title);
-          }
-        } catch (err) {
-          if (err && err.stopped) {
-            attempted--;
-            break;
-          }
-          failed.push(item.title);
-        }
-        if (i + 1 < chosen.length) await sleep(420);
+      const results = new Array(chosen.length);
+      let cursor=0, completed=0, ready=0;
+      function progress(){
+        batchProgress=gemText('No arquivo: ','In file: ')+ready+' / '+chosen.length+
+          gemText(' · Em leitura: ',' · Reading: ')+(cursor-completed)+
+          gemText(' · Falhas: ',' · Failed: ')+failed.length+
+          gemText(' · Sem mensagens: ',' · Empty: ')+empty.length;
+        batchStatus=batchProgress;
+        if(activeTab==='all')defaultHelpText();
       }
-
+      async function worker() {
+        while (!batchStopRequested && cursor<chosen.length) {
+          const i=cursor++, item=chosen[i];
+          attempted++;
+          progress();
+          try {
+            const conv=platform.id==='gemini' ? await fetchGemini(item) : await fetchBatchChat(platform,item.id);
+            if(conv?.messages) conv.messages=conv.messages.filter(m=>m.role==='user'?includeUser:includeAssistant);
+            if (conv?.messages?.length) results[i]={...conv,project:item.project||'General',platform:platform.name,exportedAt:new Date().toISOString()};
+            else empty.push(item.title);
+          } catch(err) {
+            if(err?.stopped) { attempted--; return; }
+            failed.push(item.title);
+            if(platform.id==='gemini') issue=String(err.message);
+            if(err?.status===429)batchStopRequested=true;
+          }
+          if(results[i])ready++;
+          completed++;progress();
+          if (platform.id!=='gemini' && cursor<chosen.length) await sleep(250);
+        }
+      }
+      await Promise.all([worker(),worker()]);
+      exported.push(...results.filter(Boolean));
+      if(failed.length || empty.length || batchStopRequested) {
+        batchMode='manual';
+        results.forEach((conv,i)=>{if(conv)selectedChatIds.delete(chosen[i].id);});
+      }
       if (!exported.length) {
         batchStatus = `${t('ai_batch_none_fetched')} ${batchSummary(0, attempted, failed, empty)}`;
         return;
       }
 
       const stamp = new Date().toISOString().slice(0, 10);
-      if (fmt === 'json') {
-        downloadBlob(
+      if(splitFiles) {
+        saveBatchFile(`${platform.id}-${exported.length}-chats-${stamp}.zip`,chatArchive(exported,fmt,platform),'application/zip');
+      } else if(fmt==='pdf'){
+        saveBatchFile(`${platform.id}-batch-${exported.length}-chats-${stamp}.pdf`,chatPdf(exported),'application/pdf');
+      } else if(fmt==='html') {
+        const combined=exported.flatMap(c=>[{role:'assistant',markdown:c.title+'\n'+c.url},...c.messages]);
+        const html=formatHtmlExport({platform,title:platform.name+' ('+exported.length+')',url:location.origin,exportedAt:new Date().toISOString()},combined);
+        saveBatchFile(`${platform.id}-batch-${exported.length}-chats-${stamp}.html`,html,'text/html;charset=utf-8');
+      } else if (fmt === 'json') {
+        saveBatchFile(
           `${platform.id}-batch-${exported.length}-chats-${stamp}.json`,
           JSON.stringify(exported, null, 2),
           'application/json;charset=utf-8'
@@ -1790,9 +2199,10 @@
             return `${head}\n${body}`;
           })
           .join('\n\n============================================================\n\n');
-        downloadBlob(`${platform.id}-batch-${exported.length}-chats-${stamp}.txt`, txt, 'text/plain;charset=utf-8');
+        saveBatchFile(`${platform.id}-batch-${exported.length}-chats-${stamp}.txt`, txt, 'text/plain;charset=utf-8');
       } else {
         const md = [
+          ...(withFrontmatter?['---','title: '+JSON.stringify(platform.name+' Batch Export'),'platform: '+JSON.stringify(platform.name),'exported_at: '+stamp,'chats: '+exported.length,'messages: '+exported.reduce((n,c)=>n+c.messages.length,0),'---','']:[]),
           `# ${platform.name} Batch Export (${exported.length} conversations)`,
           '',
           `- **Exported:** ${stamp}`,
@@ -1806,127 +2216,215 @@
             return `## ${idx + 1}. ${c.title}\n\n- **Source:** ${c.url}\n- **Messages:** ${c.messages.length}\n\n${msgsMd}\n\n---`;
           }),
         ].join('\n\n');
-        downloadBlob(`${platform.id}-batch-${exported.length}-chats-${stamp}.md`, md, 'text/markdown;charset=utf-8');
+        saveBatchFile(`${platform.id}-batch-${exported.length}-chats-${stamp}.md`, md, 'text/markdown;charset=utf-8');
       }
 
-      batchStatus = `${batchSummary(exported.length, attempted, failed, empty)} (.${fmt})`;
+      batchStatus = `${batchSummary(exported.length, attempted, failed, empty)} (.${splitFiles?'zip':fmt})`;
+    } catch (error) {
+      batchStatus=gemText('Falha ao gerar o arquivo. Tente um lote menor.','Could not create file. Try a smaller batch.');
     } finally {
+      closeGemSession();
+      if(issue) batchStatus+=' '+gemText('Falha no Gemini','Gemini error')+' ('+issue+'). '+gemText('Tente novamente os chats que ficaram marcados.','Retry the chats that remain selected.');
+      if(batchStopRequested)batchStatus=gemText('Lote interrompido. No arquivo: ','Batch stopped. In file: ')+exported.length+' / '+chosen.length+
+        gemText(' · Falhas: ',' · Failed: ')+failed.length+gemText(' · Sem mensagens: ',' · Empty: ')+empty.length+
+        gemText(' · Não concluídos: ',' · Unfinished: ')+(chosen.length-attempted);
       isBatchExporting = false;
       batchStopRequested = false;
-      renderAllTab();
+      if (activeTab==='all') renderAllTab();else {renderCurrentTab();setHelp(gemText('Vários chats','Multiple chats'),batchStatus);}
     }
   }
 
-  // Toolbar of the 'All Chats' tab: search, project filter, Latest N, selection and export buttons.
+  let batchMode='recent', batchFormat='md', splitFiles=false, searchTimer=0;
+  function previewBatch() {
+    const matches=getFilteredChats().filter(c=>!c.sidebarOnly);
+    if(batchMode==='manual') {
+      const valid=new Set(matches.map(c=>c.id));
+      for(const id of selectedChatIds) if(!valid.has(id)) selectedChatIds.delete(id);
+      return;
+    }
+    selectedChatIds.clear();
+    for(const c of batchMode==='all'?matches:matches.slice(0,latestCount)) selectedChatIds.add(c.id);
+  }
+  function cancelLookup() {
+    clearTimeout(searchTimer);searchTimer=0;
+  }
+  async function findBatch(limit) {
+    cancelLookup();
+    if(isLoadingChats || isBatchExporting || activeTab!=='all') return;
+    const id=detectPlatform().id;
+    if((id==='chatgpt' && gptDone) || (id==='claude' && allChats.length)) { renderAllTab();return; }
+    await loadAllChatsList(id==='chatgpt',limit);
+  }
+  async function downloadBatch() {
+    cancelLookup();
+    if(isLoadingChats || isBatchExporting || !selectedChatIds.size || (!includeUser && !includeAssistant)) return;
+    await runBatchExport(batchFormat);
+  }
+  function contentOptions(batch,busy,onUpdate) {
+    const box=el('div','ai-ce-content-options');
+    const add=(text,value,change)=>{
+      const label=el('label','ai-ce-check');
+      const cb=el('input');cb.type='checkbox';cb.checked=value;cb.disabled=busy;
+      cb.onchange=()=>{change(cb.checked);onUpdate();};
+      label.append(cb,document.createTextNode(text));box.appendChild(label);
+      return label;
+    };
+    add(t('ai_chk_user'),includeUser,v=>{includeUser=v;});
+    add(t('ai_chk_ai'),includeAssistant,v=>{includeAssistant=v;});
+    const platform=detectPlatform();
+    if(platform.supportsBatchApi || platform.id==='gemini'){
+      const think=add('🧠',includeThinking,v=>{
+        includeThinking=v;writePref(STORAGE_KEYS.includeThinking,v);
+        if(batch) convData=null; else loadCurrentChat();
+      });
+      think.title=platform.id==='gemini'
+        ? gemText('Raciocínio no Gemini — inclui apenas os resumos disponíveis. Pode demorar bastante, principalmente com muitos chats.','Gemini reasoning — includes only available summaries. This can take a long time, especially with many chats.')
+        : gemText('Raciocínio — inclui os resumos que a plataforma disponibiliza.','Reasoning — includes summaries made available by the service.');
+      think.firstChild.title=think.title;
+      think.firstChild.setAttribute('aria-label',think.title);
+    }
+    return box;
+  }
   function renderAllTab() {
     controlsBar.replaceChildren();
-    const platform = detectPlatform();
-
-    const search = el('input', 'ai-ce-search');
-    search.type = 'search';
-    search.value = batchSearch;
-    search.placeholder = t('ai_search_chats', platform.name);
-    search.oninput = () => {
-      batchSearch = search.value;
-      renderAllChatsList();
-    };
-
-    // Project / Gem / Notebook folder filter dropdown
-    const projects = Array.from(new Set(allChats.map((c) => c.project || 'General'))).sort();
-    let projSelect = null;
-    if (projects.length > 1 || (platform.id === 'gemini' && allChats.length > 0)) {
-      projSelect = el('select', 'ai-ce-select');
-      projSelect.title = t('ai_filter_project_tip');
-      const optAll = el('option', '', t('ai_all_projects', allChats.length));
-      optAll.value = 'ALL';
-      projSelect.appendChild(optAll);
-      for (const p of projects) {
-        const cnt = allChats.filter((c) => (c.project || 'General') === p).length;
-        const opt = el('option', '', `${p === 'General' ? t('ai_project_general') : p} (${cnt})`);
-        opt.value = p;
-        if (p === selectedProject) opt.selected = true;
-        projSelect.appendChild(opt);
-      }
-      projSelect.onchange = () => {
-        selectedProject = projSelect.value;
-        renderAllChatsList();
-      };
-    }
-
-    const thinkLbl = el('label', 'ai-ce-check');
-    const thinkCb = document.createElement('input');
-    thinkCb.type = 'checkbox';
-    thinkCb.checked = includeThinking;
-    thinkCb.onchange = () => {
-      includeThinking = thinkCb.checked;
-      writePref(STORAGE_KEYS.includeThinking, includeThinking);
-    };
-    thinkLbl.title = t('ai_batch_thinking_tip');
-    thinkLbl.append(thinkCb, document.createTextNode(t('ai_chk_thinking')));
-
-    const btnGroup = el('div', 'ai-ce-btn-group');
-    const makeBtn = (label, cls, helpTitle, helpBody, onClick, disabled = false) => {
-      const b = el('button', 'ai-ce-btn' + (cls ? ' ' + cls : ''), label);
-      b.type = 'button';
-      b.disabled = disabled;
-      b.title = helpBody;
-      b.onmouseenter = () => setHelp(helpTitle, helpBody);
-      b.onfocus = () => setHelp(helpTitle, helpBody);
-      b.onclick = onClick;
+    const platform=detectPlatform();
+    const busy=isLoadingChats || isBatchExporting;
+    const supported=platform.supportsBatchApi || platform.id==='gemini';
+    const L=gemText;
+    function button(label,fn,cls='') {
+      const b=el('button','ai-ce-btn '+cls,label);
+      b.type='button'; b.onclick=fn; b.disabled=busy;
       return b;
-    };
-
-    // Latest N custom selector
-    const latestWrap = el('label', 'ai-ce-num-wrap');
-    latestWrap.title = t('ai_latest_tip');
-    latestWrap.appendChild(document.createTextNode(t('ai_latest_label')));
-    const latestInput = el('input', 'ai-ce-num-input');
-    latestInput.type = 'number';
-    latestInput.min = '1';
-    latestInput.max = '500';
-    latestInput.value = String(latestCount);
-    latestInput.oninput = () => {
-      const v = parseInt(latestInput.value, 10);
-      if (Number.isFinite(v) && v > 0) latestCount = v;
-    };
-    latestWrap.appendChild(latestInput);
-
-    const pickLatestBtn = makeBtn(t('ai_pick'), '', t('ai_pick_title'), t('ai_pick_body'), () => selectLatestN(latestCount), !platform.supportsBatchApi || isBatchExporting);
-
-    const selAllBtn = makeBtn(t('ai_all'), '', t('ai_all_title'), t('ai_all_body'), () => {
-      getFilteredChats().forEach((c) => { if (!c.sidebarOnly) selectedChatIds.add(c.id); });
-      renderAllTab();
-    }, !platform.supportsBatchApi || isBatchExporting);
-
-    const selNoneBtn = makeBtn(t('ai_none'), '', t('ai_none_title'), t('ai_none_body'), () => {
-      selectedChatIds.clear();
-      renderAllTab();
-    }, selectedChatIds.size === 0 || isBatchExporting);
-
-    const nSel = selectedChatIds.size;
-    const expMdBtn = makeBtn(t('ai_export_md', nSel), 'ai-ce-btn-primary', t('ai_bmd_title'), t('ai_bmd_body'), () => runBatchExport('md'), nSel === 0 || isBatchExporting);
-    const expJsonBtn = makeBtn('JSON', '', t('ai_bjson_title'), t('ai_bjson_body'), () => runBatchExport('json'), nSel === 0 || isBatchExporting);
-    const expTxtBtn = makeBtn('TXT', '', t('ai_btxt_title'), t('ai_btxt_body'), () => runBatchExport('txt'), nSel === 0 || isBatchExporting);
-
-    btnGroup.onmouseleave = () => defaultHelpText();
-    btnGroup.append(latestWrap, pickLatestBtn, selAllBtn, selNoneBtn, expMdBtn, expJsonBtn, expTxtBtn);
-
-    if (isBatchExporting) {
-      const stopBtn = el('button', 'ai-ce-btn ai-ce-btn-danger', t('ai_stop'));
-      stopBtn.type = 'button';
-      stopBtn.onclick = () => { batchStopRequested = true; };
-      btnGroup.appendChild(stopBtn);
-    } else if (platform.id === 'chatgpt') {
-      const moreBtn = makeBtn('+50', '', t('ai_more_title'), t('ai_more_body'), () => loadAllChatsList(true));
-      btnGroup.appendChild(moreBtn);
-    } else if (!platform.supportsBatchApi) {
-      const rescanBtn = makeBtn(t('ai_rescan_sidebar'), '', t('ai_rescan_sidebar_tip'), t('ai_rescan_sidebar_tip'), () => loadAllChatsList(false));
-      btnGroup.appendChild(rescanBtn);
     }
+    const search=el('input','ai-ce-search');
+    search.type='search';search.value=batchSearch;search.disabled=busy;
+    search.placeholder=t('ai_search_chats',platform.name);
+    search.setAttribute('aria-label',search.placeholder);
+    controlsBar.appendChild(search);
+    if(supported){
+      const runSearch=()=>{
+        cancelLookup();batchSearch=search.value;refresh();
+        findBatch(batchMode==='recent'?latestCount:Infinity);
+      };
+      const find=searchButton(runSearch,busy);
+      find.title=L('Busca chats pelo título ou projeto, respeitando a quantidade escolhida.','Search titles or projects using the selected count.');
+      search.onkeydown=e=>{if(e.key==='Enter') runSearch();};
+      controlsBar.appendChild(find);
+    }
+    if(lastBatchFile && !busy) {
+      const again=el('a','ai-ce-save-again',L('Salvar último arquivo','Save last file'));
+      again.href=lastBatchFile.url;again.download=lastBatchFile.filename;again.title=lastBatchFile.filename;
+      controlsBar.appendChild(again);
+    }
+    const projects=[...new Set(allChats.map(c=>c.project||'General'))].sort();
+    if(selectedProject!=='ALL' && !projects.includes(selectedProject)) projects.push(selectedProject);
+    if(supported || projects.length>1) {
+      const filter=el('select','ai-ce-select');
+      filter.title=L('Filtra os chats pelos grupos identificados. Notebooks sem links de conversas não aparecem.','Filter by detected chat groups. Notebooks without chat links do not appear.');
+      filter.disabled=busy;filter.setAttribute('aria-label',L('Projeto','Project'));
+      for(const p of ['ALL',...projects]) {
+        const opt=el('option','',p==='ALL'?platform.id==='gemini'?L('Todos os grupos','All groups'):L('Todos os projetos','All projects'):p==='General'?t('ai_project_general'):p);
+        opt.value=p;opt.selected=p===selectedProject;filter.appendChild(opt);
+      }
+      if(platform.id==='gemini' || (platform.id==='chatgpt' && !gptDone)){
+        const discover=el('option','',L('Carregar lista completa…','Load full chat list…'));
+        discover.value='__discover__';filter.appendChild(discover);
+      }
+      filter.onchange=()=>{
+        if(filter.value==='__discover__'){filter.value=selectedProject;findBatch(Infinity);return;}
+        selectedProject=filter.value;cancelLookup();
+        if(batchMode==='manual') batchMode='all';
+        if(supported){refresh();if(batchMode==='all')findBatch(Infinity);else scheduleRecent();}
+        else renderAllChatsList();
+      };
+      controlsBar.appendChild(filter);
+    }
+    if(!supported) {
+      search.oninput=()=>{batchSearch=search.value;renderAllChatsList();};
+      controlsBar.appendChild(button(L('Reexaminar','Rescan'),()=>loadAllChatsList(false)));
+      renderAllChatsList();return;
+    }
+    const bar=el('div','ai-ce-actions');
+    const modes=el('div','ai-ce-modes');
+    modes.setAttribute('role','group');modes.setAttribute('aria-label',L('Conversas a baixar','Chats to download'));
+    const recent=button(L('Últimos','Latest'),()=>{batchMode='recent';refresh();num.focus();num.select();scheduleRecent();});
+    const num=el('input','ai-ce-qty');
+    num.type='number';num.min='1';num.value=String(latestCount);num.disabled=busy;
+    num.setAttribute('aria-label',L('Quantidade de chats recentes','Number of recent chats'));
+    const pair=el('div','ai-ce-pair');pair.append(recent,num);
+    const all=button(L('Todos','All'),()=>{batchMode='all';refresh();findBatch(Infinity);});
+    all.title=L('Carregar e selecionar todos os chats do filtro','Load and select all matching chats');
+    const manual=button(L('Manual','Manual'),()=>{cancelLookup();batchMode='manual';refresh();});
+    modes.append(pair,all,manual);
+    manual.title=L('Ajuste a seleção marcando ou desmarcando conversas.','Check or uncheck individual chats.');
+    recent.title=L('Selecionar até a quantidade indicada, em ordem de recência.','Select up to this many recent chats.');
+    const reset=button(L('Limpar','Clear'),()=>{cancelLookup();selectedChatIds.clear();batchMode='manual';refresh();},'ai-ce-reset');
+    const options=el('div','ai-ce-download');
+    const contents=contentOptions(true,busy,()=>refresh());
+    function setting(name,values,selected,change){
+      const box=el('label','ai-ce-field');
+      box.appendChild(el('span','',name));
+      const sel=el('select','ai-ce-select');sel.disabled=busy;
+      sel.setAttribute('aria-label',name);
+      for(const [value,text] of values){
+        const opt=el('option','',text);opt.value=value;opt.selected=value===selected;sel.appendChild(opt);
+      }
+      sel.onchange=()=>change(sel.value);
+      box.appendChild(sel);return box;
+    }
+    const yaml=yamlControl(busy);yaml.hidden=batchFormat!=='md';
+    const format=setting(L('Formato','Format'),formats.map(v=>[v,v.toUpperCase()]),batchFormat,v=>{batchFormat=v;yaml.hidden=v!=='md';});
+    const layout=setting(L('Arquivos','Files'),[['one',L('Tudo junto','Single file')],['many',L('Um por chat (ZIP)','One per chat (ZIP)')]],splitFiles?'many':'one',v=>{splitFiles=v==='many';});
+    format.title=L('Escolha MD, TXT, PDF, JSON ou HTML.','Choose MD, TXT, PDF, JSON or HTML.');
+    layout.title=L('Um arquivo com toda a seleção ou um ZIP com um arquivo por chat.','One file for the selection or a ZIP with one file per chat.');
+    const download=button('',downloadBatch,'ai-ce-btn-primary');
+    const stop=button(L('Parar','Stop'),()=>{
+      batchStopRequested=true;closeGemSession();
+      stop.disabled=true;stop.textContent=L('Parando…','Stopping…');
+    },'ai-ce-btn-danger');
+    stop.disabled=false;
+    contents.appendChild(yaml);options.append(contents,format,layout,busy?stop:download);
+    controlsBar.append(modes,reset);
 
-    if (projSelect) controlsBar.append(search, projSelect, thinkLbl, btnGroup);
-    else controlsBar.append(search, thinkLbl, btnGroup);
-    renderAllChatsList();
+    bar.appendChild(options);
+    if(platform.id==='gemini') {
+      const notice=el('div','ai-ce-note',L(
+        'O SaudaLabs abre abas temporárias e pode usar uma janela do Gemini para ler os chats. Deixe a aba original aberta. Se o Google pedir verificação, conclua-a na janela auxiliar.',
+        'SaudaLabs opens temporary tabs and may use a Gemini window to read chats. Keep the original tab open. If Google asks for verification, complete it in the helper window.'));
+      notice.setAttribute('role','note');bar.appendChild(notice);
+    }
+    controlsBar.appendChild(bar);
+    function refresh(redraw=true) {
+      const valid=Number.isSafeInteger(Number(num.value)) && Number(num.value)>0;
+      if(batchMode==='recent' && !valid) selectedChatIds.clear();
+      else if(!busy) previewBatch();
+      pair.classList.toggle('active',batchMode==='recent');
+      for(const [b,key] of [[recent,'recent'],[all,'all'],[manual,'manual']]) b.setAttribute('aria-pressed',String(batchMode===key));
+      reset.hidden=batchMode!=='manual' || !selectedChatIds.size;
+      const count=selectedChatIds.size;
+      download.title=L('Baixa apenas os chats marcados. Mantenha esta aba aberta até terminar.','Only checked chats are downloaded. Keep this tab open until finished.');
+      if(!busy && !redraw && batchMode==='recent' && count<latestCount && count && !batchStatus.includes('(.') && !batchStatus.includes('Falha') && !batchStatus.includes('error')) {
+        download.title=L('Selecionados ','Selected ')+count+L(' de até ',' of up to ')+latestCount;
+      }
+      download.textContent=L('Baixar ','Download ')+count+(count===1?' chat':' chats');
+      download.disabled=busy || !count || (!includeUser && !includeAssistant) || (batchMode==='recent' && !valid);
+      if(redraw) {
+        batchStatus=(!includeUser && !includeAssistant)?L('Selecione Você ou IA.','Select You or AI.'):L('Marque ou desmarque chats antes de baixar.','Check or uncheck chats before downloading.');
+        renderAllChatsList();
+      }
+    }
+    function scheduleRecent(){
+      cancelLookup();
+      if(batchMode==='recent' && getFilteredChats().length<latestCount && Number.isSafeInteger(+num.value) && +num.value>0 && !busy && (platform.id==='gemini' || (platform.id==='chatgpt'&&!gptDone))){
+        batchStatus=L('Buscando até ','Looking for up to ')+latestCount+' chats…';defaultHelpText();
+        searchTimer=setTimeout(()=>findBatch(latestCount),650);
+      }
+    }
+    num.oninput=()=>{batchMode='recent';if(Number.isSafeInteger(+num.value)&&+num.value>0)latestCount=+num.value;refresh();scheduleRecent();};
+    num.onfocus=()=>{if(batchMode!=='recent'){batchMode='recent';refresh();scheduleRecent();}};
+    num.onkeydown=e=>{if(e.key==='Enter'){e.preventDefault();cancelLookup();if(+num.value>0 && getFilteredChats().length<latestCount)findBatch(latestCount);}};
+    search.oninput=()=>{cancelLookup();batchSearch=search.value;refresh();};
+    refresh(false);renderAllChatsList();
   }
 
   // Draws the clickable chat rows.
@@ -1954,19 +2452,24 @@
 
       if (!c.sidebarOnly) {
         const cb = document.createElement('input');
+        cb.disabled=isBatchExporting || isLoadingChats;
         cb.type = 'checkbox';
         cb.checked = isChecked;
+        cb.setAttribute('aria-label',c.title);
         cb.onclick = (e) => e.stopPropagation();
         cb.onchange = () => {
+          cancelLookup();batchMode='manual';
           if (cb.checked) selectedChatIds.add(c.id);
           else selectedChatIds.delete(c.id);
-          renderAllTab();
+          const y=bodyArea.scrollTop;renderAllTab();bodyArea.scrollTop=y;
         };
         row.appendChild(cb);
         row.onclick = () => {
+          if (isBatchExporting || isLoadingChats) return;
+          cancelLookup();batchMode='manual';
           if (selectedChatIds.has(c.id)) selectedChatIds.delete(c.id);
           else selectedChatIds.add(c.id);
-          renderAllTab();
+          const y=bodyArea.scrollTop;renderAllTab();bodyArea.scrollTop=y;
         };
       } else {
         row.onclick = () => { window.open(c.url, '_blank', 'noopener,noreferrer'); };
@@ -1990,6 +2493,8 @@
 
   // Switches tabs. 'All' loads its list the first time it is opened.
   function switchTab(tab) {
+    cancelLookup();
+
     activeTab = tab;
     tabCurrentBtn.classList.toggle('active', tab === 'current');
     tabAllBtn.classList.toggle('active', tab === 'all');
@@ -2053,9 +2558,9 @@
       if (!isLoadingCurrent && (!convData || convData.url !== location.href)) loadCurrentChat();
     };
 
-    tabAllBtn = el('button', 'ai-ce-tab ai-ce-tab-batch', t('ai_tab_all'));
+    tabAllBtn = el('button', 'ai-ce-tab ai-ce-tab-batch', gemText('Vários chats','Multiple chats'));
     tabAllBtn.type = 'button';
-    tabAllBtn.title = t('ai_tab_all_tip');
+    tabAllBtn.title = gemText('Baixe os últimos chats, todos ou uma seleção.','Download recent chats, all chats or a selection.');
     tabAllBtn.onclick = () => switchTab('all');
     tabs.append(tabCurrentBtn, tabAllBtn);
 
@@ -2063,7 +2568,11 @@
     closeBtn.type = 'button';
     closeBtn.onclick = () => closeModal();
 
-    header.append(headLeft, tabs, closeBtn);
+    const visibility=el('button','ai-ce-btn');
+    visibility.type='button';visibility.id='ai-ce-visibility';
+    visibility.onclick=()=>setLauncherHidden(!btnHidden);
+    header.append(headLeft,tabs,visibility,closeBtn);
+    updateVisibility(visibility);
 
     controlsBar = el('div', 'ai-ce-bar');
     helpStrip = el('div', 'ai-ce-help-strip');
@@ -2085,6 +2594,7 @@
   function openModal(initialTab = 'current') {
     buildModal();
     backdrop.classList.add('ai-ce-open');
+    if(isBatchExporting || isLoadingChats) initialTab='all';
     switchTab(initialTab);
     if (initialTab === 'current') {
       loadCurrentChat();
@@ -2093,6 +2603,8 @@
 
   // Hides the dialog (the Escape key does the same).
   function closeModal() {
+    cancelLookup();
+
     if (backdrop) backdrop.classList.remove('ai-ce-open');
   }
 
@@ -2215,7 +2727,7 @@
       const item = el('button', 'ai-ce-menu-item');
       item.type = 'button';
       item.setAttribute('role', 'menuitem');
-      item.append(el('span', '', t('ai_export_chat')), el('span', 'ai-ce-menu-tag', 'MD · TXT · HTML'));
+      item.append(el('span', '', t('ai_export_chat')), el('span', 'ai-ce-menu-tag', 'MD · TXT · PDF · HTML'));
       item.onclick = (e) => {
         e.preventDefault();
         e.stopPropagation();
@@ -2229,7 +2741,20 @@
   // Single-page apps rebuild their header whenever they feel like it, so we keep checking where our buttons are.
   function syncPlacement() {
     if (document.hidden) return;
+    if(btnHidden) {
+      launcher?.classList.remove('ai-ce-visible');
+      return;
+    }
     const headerOk = mountHeaderExportButton();
+    const top=document.getElementById('ai-ce-header-btn');
+    if(top && !document.getElementById('ai-ce-site-hide')) {
+      const hide=el('button','','×');
+      hide.id='ai-ce-site-hide';hide.type='button';
+      hide.title=gemText('Ocultar Exportar chat neste site. Reabra pelo ícone da extensão.','Hide Export chat on this site. Reopen with the extension icon.');
+      hide.setAttribute('aria-label',hide.title);
+      hide.onclick=e=>{e.stopPropagation();setLauncherHidden(true);};
+      top.after(hide);
+    }
     const sidebarOk = mountClaudeSidebarButton();
     if (launcher) {
       launcher.classList.toggle('ai-ce-visible', !headerOk && !sidebarOk);
