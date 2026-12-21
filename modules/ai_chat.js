@@ -878,61 +878,127 @@
     return { title: title || 'Claude Conversation', messages };
   }
 
-  // Gemini uses custom elements (user-query, model-response); we read those.
-  function cleanGeminiPrompt(value) {
-    const text=String(value||'').trim();
-    const prefix=/^(?:You said|Você disse)\s*:?\s*/i.exec(text);
-    if(!prefix)return text;
-    const rest=text.slice(prefix[0].length);
-    const mid=Math.floor(rest.length/2);
-    const first=rest.slice(0,mid).trimEnd();
-    return first && first===rest.slice(mid).trimStart()?first:text;
+  // Gemini uses custom elements (user-query, model-response) and may nest content in open shadow roots.
+  const GEMINI_USER_SEL = 'user-query, user-query-content, .user-query-container, [data-test-id="user-query"], [data-test-id="user-query-content"], .user-query-bubble-with-background, .query-text, [data-is-user="true"]';
+  const GEMINI_MODEL_SEL = 'model-response, response-container, .model-response-text, [data-test-id="model-response"], [data-test-id="model-response-text"], .response-container-content, message-content';
+  const GEMINI_MODEL_BODY_SEL = 'message-content, .markdown-main-panel, .markdown, .model-response-text, structured-content-container, .response-container-content';
+  const GEMINI_SUMMARY_SEL = 'model-thoughts, .thoughts-content, .thoughts-container, [data-test-id="thoughts-content"], [data-test-id="thinking-summary"]';
+  const GEMINI_ALL_SEL = `${GEMINI_USER_SEL}, ${GEMINI_MODEL_SEL}`;
+
+  function queryAllDeep(selector, root = document) {
+    const light = Array.from(root.querySelectorAll(selector));
+    if (light.length) return { nodes: light, deep: false };
+    const out = [];
+    const seen = new Set();
+    const visit = (node) => {
+      if (!node || !node.querySelectorAll) return;
+      if (node !== root && node.matches && node.matches(selector) && !seen.has(node)) {
+        seen.add(node);
+        out.push(node);
+      }
+      const children = node.children || [];
+      for (let i = 0; i < children.length; i++) {
+        const child = children[i];
+        visit(child);
+        if (child.shadowRoot) visit(child.shadowRoot);
+      }
+      if (node.shadowRoot && node === root) visit(node.shadowRoot);
+    };
+    visit(root.documentElement || root);
+    return { nodes: out, deep: true };
   }
-  function extractGeminiDom(withThinking=includeThinking) {
-    const titleEl = document.querySelector('.conversation-title, [data-test-id="conversation-title"]');
+
+  function cleanGeminiPlain(node) {
+    const clone = node.cloneNode(true);
+    clone.querySelectorAll('.cdk-visually-hidden, .sr-only, [aria-hidden="true"], button, svg, style, script, noscript, message-actions, tts-control').forEach((n) => n.remove());
+    return (clone.textContent || '').replace(/\r\n/g, '\n').replace(/[ \t]+\n/g, '\n').replace(/\n{3,}/g, '\n\n').trim();
+  }
+
+  function cleanGeminiPrompt(value) {
+    const text = String(value || '').trim();
+    const prefix = /^(?:You said|Você disse)\s*:?\s*/i.exec(text);
+    if (!prefix) return text;
+    const rest = text.slice(prefix[0].length);
+    const mid = Math.floor(rest.length / 2);
+    const first = rest.slice(0, mid).trimEnd();
+    if (first && first === rest.slice(mid).trimStart()) return first;
+    if (/^(?:You said|Você disse)\s*\n+/i.test(text)) return text.replace(/^(?:You said|Você disse)\s*\n+/i, '').trim();
+    return text;
+  }
+
+  function extractGeminiDom(withThinking = includeThinking) {
+    const titleEl = document.querySelector('.conversation-title, [data-test-id="conversation-title"], h1[class*="title"]');
     const title = (
       (titleEl && titleEl.textContent) ||
       (document.title || 'Gemini Conversation').replace(/\s*[-|]\s*(Google\s+)?Gemini\s*$/i, '')
     ).trim();
 
-    const userEls = filterTopLevel(Array.from(document.querySelectorAll('user-query, .user-query-container, [data-test-id="user-query"], .query-text')));
-    const modelEls = filterTopLevel(Array.from(document.querySelectorAll('model-response, .model-response-text, [data-test-id="model-response"], message-content')));
+    const userRes = queryAllDeep(GEMINI_USER_SEL);
+    const modelRes = queryAllDeep(GEMINI_MODEL_SEL);
+    const useDeep = userRes.deep || modelRes.deep;
+    const userEls = filterTopLevel(userRes.nodes);
+    const modelElsRaw = filterTopLevel(modelRes.nodes);
+    const modelEls = modelElsRaw.filter((m) => !userEls.some((u) => m !== u && m.contains(u)));
 
-    const all = [
-      ...userEls.map((node) => ({ role: 'user', node })),
-      ...modelEls.map((node) => ({ role: 'assistant', node })),
-    ];
-    const orderedNodes = sortByDocumentOrder(all.map((x) => x.node));
-    const roleMap = new Map(all.map((x) => [x.node, x.role]));
+    let all;
+    if (useDeep) {
+      const combined = queryAllDeep(GEMINI_ALL_SEL).nodes;
+      const roleSetUser = new Set(userEls);
+      const roleSetModel = new Set(modelEls);
+      all = combined
+        .filter((n) => roleSetUser.has(n) || roleSetModel.has(n))
+        .map((node) => ({ role: roleSetUser.has(node) ? 'user' : 'assistant', node }));
+    } else {
+      const pairs = [
+        ...userEls.map((node) => ({ role: 'user', node })),
+        ...modelEls.map((node) => ({ role: 'assistant', node })),
+      ];
+      const roleMap = new Map(pairs.map((x) => [x.node, x.role]));
+      all = sortByDocumentOrder(pairs.map((x) => x.node)).map((node) => ({ role: roleMap.get(node), node }));
+    }
+
     const messages = [];
-    for (const node of orderedNodes) {
-      const role = roleMap.get(node);
-      const target =
-        role === 'user'
-          ? (node.querySelector('.query-text, .user-query-bubble-with-background, p') || node)
-          : (node.querySelector('message-content, .markdown, .model-response-text') || node);
-      const summarySelector='model-thoughts, .thoughts-content, .thoughts-container, [data-test-id="thoughts-content"], [data-test-id="thinking-summary"]';
-      if(node.closest(summarySelector)) continue;
-      const summaries=role==='assistant'?filterTopLevel(Array.from(node.querySelectorAll(summarySelector))):[];
-      let clean=target;
-      if(summaries.length){
-        const answer=Array.from(node.querySelectorAll('message-content, .markdown, .model-response-text')).find(el=>!el.closest(summarySelector));
-        clean=(answer||node).cloneNode(true);
-        clean.querySelectorAll(summarySelector).forEach(n=>n.remove());
+    for (const { role, node } of all) {
+      if (node.closest && node.closest(GEMINI_SUMMARY_SEL)) continue;
+      const summaries = role === 'assistant' ? filterTopLevel(Array.from(node.querySelectorAll(GEMINI_SUMMARY_SEL))) : [];
+      let markdown = '';
+      let plain = '';
+
+      if (role === 'user') {
+        const target = node.querySelector('.query-text, user-query-content, .user-query-bubble-with-background, .user-query-bubble-container') || node;
+        markdown = domToMarkdown(target);
+        plain = cleanGeminiPlain(target);
+        const fixedPlain = cleanGeminiPrompt(plain);
+        if (fixedPlain !== plain) { plain = fixedPlain; markdown = fixedPlain; }
+        else markdown = cleanGeminiPrompt(markdown);
+      } else {
+        const bodyMatches = filterTopLevel(
+          Array.from(node.querySelectorAll(GEMINI_MODEL_BODY_SEL)).filter((n) => !n.closest(GEMINI_SUMMARY_SEL))
+        );
+        const sources = bodyMatches.length ? bodyMatches : [node];
+        const mdParts = [];
+        const plainParts = [];
+        for (const src of sources) {
+          let clean = src;
+          if (summaries.length && src.querySelector(GEMINI_SUMMARY_SEL)) {
+            clean = src.cloneNode(true);
+            clean.querySelectorAll(GEMINI_SUMMARY_SEL).forEach((n) => n.remove());
+          }
+          const md = domToMarkdown(clean);
+          const pl = cleanGeminiPlain(clean);
+          if (md) mdParts.push(md);
+          if (pl) plainParts.push(pl);
+        }
+        markdown = mdParts.join('\n\n').trim();
+        plain = plainParts.join('\n\n').trim();
       }
-      let markdown=domToMarkdown(clean);
-      let plain=(clean.textContent||'').trim();
-      if(role==='user'){
-        const fixed=cleanGeminiPrompt(plain);
-        if(fixed!==plain){plain=fixed;markdown=fixed;}
-        else markdown=cleanGeminiPrompt(markdown);
-      }
-      if(withThinking && summaries.length){
-        const text=summaries.map(n=>(n.innerText||n.textContent||'').trim()).filter(Boolean).join('\n');
-        if(text){
-          const label=gemText('Raciocínio','Reasoning');
-          markdown='**'+label+'**\n\n'+text+'\n\n'+(markdown||plain);
-          plain=label+'\n'+text+'\n\n'+plain;
+
+      if (withThinking && summaries.length) {
+        const text = summaries.map((n) => (n.innerText || n.textContent || '').trim()).filter(Boolean).join('\n');
+        if (text) {
+          const label = gemText('Raciocínio', 'Reasoning');
+          markdown = '**' + label + '**\n\n' + text + '\n\n' + (markdown || plain);
+          plain = label + '\n' + text + '\n\n' + plain;
         }
       }
       if (markdown || plain) messages.push({ role, markdown: markdown || plain, plain: plain || markdown });
@@ -1813,10 +1879,11 @@
       const title=entry.textContent.trim();
       if(match && title)names.set(match[1]+'/'+match[2],title);
     }
-    const nodes=document.querySelectorAll('a[href], [data-conversation-id], [data-chat-id], [routerlink]');
+    const nodeRes = queryAllDeep('a[href], [data-conversation-id], [data-chat-id], [routerlink], [data-test-id="conversation"]');
+    const nodes = nodeRes.nodes;
     for(const node of nodes) {
-      if(node.closest('model-response,user-query,message-content,.ai-ce-chat-row,#ai-ce-backdrop')) continue;
-      const side=node.closest(sideSelector);
+      if(node.closest && node.closest('model-response,user-query,message-content,.ai-ce-chat-row,#ai-ce-backdrop')) continue;
+      const side=node.closest && node.closest(sideSelector);
       const id=node.getAttribute('data-conversation-id') || node.getAttribute('data-chat-id');
       let href=node.getAttribute('href') || node.getAttribute('routerlink');
       if(!href && side && id && /^[\w-]+$/.test(id)) href=(location.pathname.match(/^\/u\/\d+/)?.[0]||'')+'/app/'+id.replace(/^c_/,'');
@@ -1899,10 +1966,12 @@
     if(key(location.pathname)!==key(new URL(url).pathname)) return {wait:'route'};
     const verification=document.querySelector('iframe[src*="recaptcha/api2/bframe"],iframe[src*="recaptcha/enterprise/bframe"],#captcha-form');
     if(verification && verification.getClientRects().length && getComputedStyle(verification).visibility==='visible' && verification.getBoundingClientRect().height>30) return {wait:'verification'};
-    const els=document.querySelectorAll('user-query,model-response,.user-query-container,.model-response-text,[data-test-id="user-query"],[data-test-id="model-response"],.query-text,message-content');
+    const els = queryAllDeep(GEMINI_ALL_SEL).nodes;
     if(!els.length) return {wait:'empty'};
-    let scroller=els[0].parentElement;
-    while(scroller && scroller!==document.body && !(scroller.scrollHeight>scroller.clientHeight && /auto|scroll/.test(getComputedStyle(scroller).overflowY))) scroller=scroller.parentElement;
+    let scroller = els[0].parentElement || (els[0].getRootNode && els[0].getRootNode().host) || null;
+    while(scroller && scroller!==document.body && !(scroller.scrollHeight>scroller.clientHeight && /auto|scroll/.test(getComputedStyle(scroller).overflowY))) {
+      scroller = scroller.parentElement || (scroller.getRootNode && scroller.getRootNode().host) || null;
+    }
     if(scroller && scroller!==document.body && scroller.scrollTop>0) scroller.scrollTop=0;
     const signature=[els.length,els[0].textContent.slice(0,120),els[els.length-1].textContent.length,scroller?.scrollHeight].join('|');
     if(gemSample.signature!==signature || gemSample.path!==url) gemSample={path:url,signature,since:Date.now()};

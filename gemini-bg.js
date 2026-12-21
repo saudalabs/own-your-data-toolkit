@@ -1,6 +1,12 @@
 (() => {
   const ext=typeof browser!=='undefined'?browser:chrome;
   const sleep=ms=>new Promise(resolve=>setTimeout(resolve,ms));
+  const normGemUrl = raw => {
+    try {
+      const u = new URL(raw);
+      return u.origin + u.pathname.replace(/^\/u\/\d+/, '').replace(/\/$/, '');
+    } catch (_) { return String(raw || ''); }
+  };
   ext.runtime.onConnect.addListener(port=>{
     if(port.name!=='sauda-gemini-batch' || !port.sender?.tab ||
        !port.sender.url?.startsWith('https://gemini.google.com/')) return;
@@ -24,7 +30,7 @@
             sleep(2200).then(()=>null)
           ]);
         } catch (_) {}
-        if(result?.messages?.length && result.url===job.url) return result;
+        if(result?.messages?.length && normGemUrl(result.url)===normGemUrl(job.url)) return result;
         if(result?.error) return result;
         if(result?.wait==='verification'){
           if(id!==visibleId)return {error:'verification'};
@@ -49,7 +55,8 @@
       }
       if(visibleId==null){
         const win=await ext.windows.create({type:'popup',width:860,height:690,url:job.url});
-        visibleId=win.tabs?.[0]?.id ?? (await ext.tabs.query({windowId:win.id}))[0].id;
+        visibleId=win?.tabs?.[0]?.id ?? (win?.id!=null ? (await ext.tabs.query({windowId:win.id}))?.[0]?.id : null);
+        if(visibleId==null){send({error:'window',key:job.key});return;}
         owned.add(visibleId);
         if(stopped){await release(visibleId);return;}
       }
@@ -61,7 +68,9 @@
       if(u.origin!=='https://gemini.google.com' || u.username || u.password ||
         !/^\/(?:u\/\d+\/)?(?:app|gem\/[\w-]+|notebook\/[\w-]+)\/[\w-]+\/?$/.test(u.pathname)) throw Error('URL');
       if(!fallback) {
-        const tab=await ext.tabs.create({url:job.url,active:false,windowId:source.windowId});
+        const opts={url:job.url,active:false};
+        if(source?.windowId!=null) opts.windowId=source.windowId;
+        const tab=await ext.tabs.create(opts);
         owned.add(tab.id);
         let result;
         try { result=await poll(tab.id,job,10500); } finally { await release(tab.id); }
