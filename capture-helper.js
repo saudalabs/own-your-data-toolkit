@@ -14,7 +14,7 @@
 
   // Looks up a translated string; falls back to the key so a gap shows up instead of a blank.
   function t(key, ...values) {
-    return api.i18n.getMessage(key, values.map(String)) || key;
+    return globalThis.SAUDALABS_I18N.getMessage(key, values.map(String)) || key;
   }
   // Ids and attribute are namespaced so we cannot collide with whatever the page already owns.
   const STYLE_ID = 'saudalabs-fpc-capture-style';
@@ -47,34 +47,64 @@
     }
   }
 
-  // Sticky elements are only "pinned" while stuck to the viewport edge; when they
+  // Where the capture area starts and ends, in viewport coordinates: the whole window normally,
+  // or the rectangle of the inner scroller when the page scrolls inside a panel.
+  let scrollerEl = null;
+  let scrollerRect = null;
+  function boundTop() { return scrollerRect ? scrollerRect.y : 0; }
+  function boundBottom() {
+    return scrollerRect ? scrollerRect.y + scrollerRect.h : (document.documentElement.clientHeight || window.innerHeight);
+  }
+
+  // Sticky elements are only "pinned" while stuck to the capture area's edge; when they
   // sit in their natural flow position (e.g. table headers mid-page) they must stay visible.
   function isStuckToViewport(el, cs) {
     const rect = el.getBoundingClientRect();
     if (rect.width === 0 && rect.height === 0) return false;
-    const vh = document.documentElement.clientHeight || window.innerHeight;
     const top = parseFloat(cs.top);
     const bottom = parseFloat(cs.bottom);
-    if (!Number.isNaN(top) && Math.abs(rect.top - top) < 1.5) return true;
-    if (!Number.isNaN(bottom) && Math.abs(vh - rect.bottom - bottom) < 1.5) return true;
+    if (!Number.isNaN(top) && Math.abs(rect.top - boundTop() - top) < 1.5) return true;
+    if (!Number.isNaN(bottom) && Math.abs(boundBottom() - rect.bottom - bottom) < 1.5) return true;
     return false;
   }
 
-  // Re-evaluated after every scroll step, so headers that only become fixed
-  // via JS after scrolling (common "sticky on scroll" pattern) are caught too.
   // Fixed bars glued to the bottom edge (cookie banners, chat widgets) would otherwise be
   // stitched into the middle of the page, because frame 0 is taken with everything visible.
   function isBottomBar(rect) {
-    const vh = document.documentElement.clientHeight || window.innerHeight;
-    return rect.height > 0 && rect.top > vh / 2 && rect.bottom >= vh - 48;
+    const top = boundTop();
+    const bottom = boundBottom();
+    return rect.height > 0 && rect.top > top + (bottom - top) / 2 && rect.bottom >= bottom - 48;
   }
 
-  function setPinnedHidden(hidden, bottomOnly) {
+  // Only fixed and sticky elements matter, so we find them once and re-check just those on later steps.
+  // The first two steps scan the whole page (headers that turn fixed after the first scroll show up
+  // then), and a later scan happens only if the page grew or lost elements.
+  let pinnedCache = null;
+  let pinnedCount = -1;
+  let pinScanCalls = 0;
+
+  function collectPinned() {
+    const found = [];
     const all = document.querySelectorAll('*');
     for (let i = 0; i < all.length; i += 1) {
       const el = all[i];
       if (el === document.documentElement || el === document.body) continue;
       if (!(el instanceof HTMLElement) || el.id === OVERLAY_ID) continue;
+      const pos = getComputedStyle(el).position;
+      if (pos === 'fixed' || pos === 'sticky') found.push(el);
+    }
+    return found;
+  }
+
+  function setPinnedHidden(hidden, bottomOnly) {
+    const count = document.getElementsByTagName('*').length;
+    pinScanCalls += 1;
+    if (!pinnedCache || pinScanCalls <= 2 || count !== pinnedCount) {
+      pinnedCache = collectPinned();
+      pinnedCount = count;
+    }
+    for (const el of pinnedCache) {
+      if (!el.isConnected) continue;
       let hide = false;
       if (hidden || bottomOnly) {
         const cs = getComputedStyle(el);
@@ -89,6 +119,39 @@
     }
   }
 
+  // Pages like webmail or dashboards keep the window still and scroll a big panel instead. When the window
+  // itself cannot scroll, look for the largest visible element that can, and capture just that rectangle.
+  function findInnerScroller() {
+    const vw = window.innerWidth;
+    const vh = window.innerHeight;
+    let best = null;
+    let bestArea = 0;
+    let bestRange = 0;
+    const all = document.querySelectorAll('body, body *');
+    for (let i = 0; i < all.length; i += 1) {
+      const el = all[i];
+      if (!(el instanceof HTMLElement) || el.id === OVERLAY_ID) continue;
+      const range = el.scrollHeight - el.clientHeight;
+      if (range < 100 || el.clientHeight < 120 || el.clientWidth < 200) continue;
+      const cs = getComputedStyle(el);
+      if (!/(auto|scroll|overlay)/.test(cs.overflowY) || cs.visibility === 'hidden' || cs.display === 'none') continue;
+      const r = el.getBoundingClientRect();
+      const x = r.left + el.clientLeft;
+      const y = r.top + el.clientTop;
+      if (x < -1 || y < -1 || x >= vw || y >= vh) continue;
+      const w = Math.min(el.clientWidth, vw - x);
+      const h = Math.min(el.clientHeight, vh - y);
+      const area = w * h;
+      if (area < vw * vh * 0.25) continue;
+      if (area > bestArea || (area === bestArea && range > bestRange)) {
+        best = { el, rect: { x: Math.max(0, x), y: Math.max(0, y), w, h } };
+        bestArea = area;
+        bestRange = range;
+      }
+    }
+    return best;
+  }
+
   // Cancel flag for scrolling captures: pressing Esc stops cleanly and opens whatever was captured so far.
   let captureCancelled = false;
   let cancelListenerActive = false;
@@ -97,6 +160,14 @@
     if (e.key === 'Escape') {
       captureCancelled = true;
     }
+  }
+
+  // If the background never sends RESTORE (it crashed, or the tab froze), put the page back by ourselves.
+  let watchdogTimer = null;
+  let savedOrig = { origX: 0, origY: 0, winX: 0, winY: 0 };
+  function armWatchdog() {
+    clearTimeout(watchdogTimer);
+    watchdogTimer = setTimeout(() => restorePage(savedOrig), 25000);
   }
 
   function startCancelGuard() {
@@ -119,12 +190,12 @@
   function getMetrics() {
     const docEl = document.documentElement;
     const body = document.body;
-    const scrollWidth = Math.max(
+    let scrollWidth = Math.max(
       docEl ? docEl.scrollWidth : 0,
       body ? body.scrollWidth : 0,
       window.innerWidth || 0
     );
-    const scrollHeight = Math.max(
+    let scrollHeight = Math.max(
       docEl ? docEl.scrollHeight : 0,
       body ? body.scrollHeight : 0,
       window.innerHeight || 0
@@ -133,9 +204,31 @@
     injectCaptureStyle();
     startCancelGuard();
 
+    // Reset the per-capture state, then decide whether the window or an inner panel is what scrolls.
+    pinnedCache = null;
+    pinScanCalls = 0;
+    scrollerEl = null;
+    scrollerRect = null;
+    const windowScrolls = docEl && docEl.scrollHeight - docEl.clientHeight > 8;
+    if (!windowScrolls) {
+      const found = findInnerScroller();
+      if (found) {
+        scrollerEl = found.el;
+        scrollerRect = found.rect;
+        scrollWidth = found.el.scrollWidth;
+        scrollHeight = found.el.scrollHeight;
+      }
+    }
+
     // clientHeight excludes a horizontal scrollbar; stepping by innerHeight would
     // skip the rows hidden behind it on every frame.
-    const clientH = docEl && docEl.clientHeight > 0 ? Math.min(docEl.clientHeight, window.innerHeight) : window.innerHeight;
+    const clientH = scrollerRect
+      ? scrollerRect.h
+      : docEl && docEl.clientHeight > 0 ? Math.min(docEl.clientHeight, window.innerHeight) : window.innerHeight;
+    const origX = scrollerEl ? scrollerEl.scrollLeft : (window.scrollX || window.pageXOffset || 0);
+    const origY = scrollerEl ? scrollerEl.scrollTop : (window.scrollY || window.pageYOffset || 0);
+    savedOrig = { origX, origY, winX: window.scrollX || 0, winY: window.scrollY || 0 };
+    armWatchdog();
 
     return {
       ok: true,
@@ -146,39 +239,62 @@
         viewportH: window.innerHeight,
         clientH,
         dpr: window.devicePixelRatio || 1,
-        origX: window.scrollX || window.pageXOffset || 0,
-        origY: window.scrollY || window.pageYOffset || 0,
+        origX,
+        origY,
+        scroller: scrollerRect ? { ...scrollerRect } : null,
         title: document.title || 'capture',
         url: window.location.href || '',
       },
     };
   }
 
+  function pageHeight() {
+    if (scrollerEl && scrollerEl.isConnected) return scrollerEl.scrollHeight;
+    return Math.max(document.documentElement ? document.documentElement.scrollHeight : 0, document.body ? document.body.scrollHeight : 0);
+  }
+
+  // If we are at the very end, waits up to 4 s for the page to grow. Pages that really end just cost that wait, once.
+  async function waitForMore() {
+    const box = scrollerEl && scrollerEl.isConnected ? scrollerEl : null;
+    const start = pageHeight();
+    const bottom = box ? box.scrollTop + box.clientHeight : (window.scrollY || 0) + window.innerHeight;
+    if (start - bottom > 40) return;
+    const end = Date.now() + 4000;
+    while (Date.now() < end && !captureCancelled) {
+      await waitFramesAndDelay(200);
+      if (pageHeight() > start + 40) {
+        await waitFramesAndDelay(500); // let the new pictures show up
+        return;
+      }
+    }
+  }
+
   // Scrolls, waits, then hides pinned elements. The order matters: sticky headers only reveal
   // whether they are 'stuck' once the page has reached its new position.
   async function scrollToAndSettle(msg) {
+    armWatchdog();
+    const pos = () => (scrollerEl && scrollerEl.isConnected
+      ? { actualX: scrollerEl.scrollLeft, actualY: scrollerEl.scrollTop }
+      : { actualX: window.scrollX || window.pageXOffset || 0, actualY: window.scrollY || window.pageYOffset || 0 });
     if (captureCancelled) {
-      return {
-        ok: true,
-        cancelled: true,
-        actualX: window.scrollX || window.pageXOffset || 0,
-        actualY: window.scrollY || window.pageYOffset || 0,
-      };
+      return { ok: true, cancelled: true, ...pos() };
     }
-    window.scrollTo(msg.x || 0, msg.y || 0);
+    if (scrollerEl && scrollerEl.isConnected) {
+      scrollerEl.scrollTop = msg.y || 0;
+    } else {
+      window.scrollTo(msg.x || 0, msg.y || 0);
+    }
     await waitFramesAndDelay(70);
+    // At the bottom of a feed (Instagram, X...) more posts arrive only after you get there, so give them a chance.
+    if (msg.waitForMore) await waitForMore();
     setPinnedHidden(Boolean(msg.hideFixed), Boolean(msg.hideBottomFixed));
     await waitFramesAndDelay(30);
-    return {
-      ok: true,
-      cancelled: captureCancelled,
-      actualX: window.scrollX || window.pageXOffset || 0,
-      actualY: window.scrollY || window.pageYOffset || 0,
-    };
+    return { ok: true, cancelled: captureCancelled, scrollHeight: pageHeight(), ...pos() };
   }
 
   // Cleanup crew: unhides everything, removes our style tag and scrolls the user back to where they were.
   function restorePage(msg) {
+    clearTimeout(watchdogTimer);
     stopCancelGuard();
     const pinned = document.querySelectorAll(`[${HIDE_ATTR}]`);
     for (let i = 0; i < pinned.length; i += 1) {
@@ -186,7 +302,15 @@
     }
     const style = document.getElementById(STYLE_ID);
     if (style) style.remove();
-    window.scrollTo(msg.origX || 0, msg.origY || 0);
+    if (scrollerEl && scrollerEl.isConnected) {
+      scrollerEl.scrollTop = msg.origY || 0;
+      scrollerEl.scrollLeft = msg.origX || 0;
+    } else {
+      window.scrollTo(msg.origX || 0, msg.origY || 0);
+    }
+    scrollerEl = null;
+    scrollerRect = null;
+    pinnedCache = null;
     return { ok: true };
   }
 
@@ -263,6 +387,7 @@
     // Removes the overlay and its keyboard listener (the only listener living outside the overlay).
     function cleanup() {
       window.removeEventListener('keydown', onKeyDown, true);
+      window.removeEventListener('mouseup', onMouseUp, true);
       overlay.remove();
     }
 
@@ -314,7 +439,8 @@
       updateBox(e.clientX, e.clientY);
     });
 
-    overlay.addEventListener('mouseup', async (e) => {
+    // Listening on the window means letting go of the button outside the page still finishes the selection.
+    async function onMouseUp(e) {
       if (!dragging) return;
       dragging = false;
       updateBox(e.clientX, e.clientY);
@@ -336,7 +462,7 @@
           url: window.location.href || '',
         },
       });
-    });
+    }
 
     overlay.addEventListener('contextmenu', (e) => {
       e.preventDefault();
@@ -344,6 +470,7 @@
     });
 
     window.addEventListener('keydown', onKeyDown, true);
+    window.addEventListener('mouseup', onMouseUp, true);
     return { ok: true };
   }
 

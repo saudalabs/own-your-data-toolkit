@@ -7,18 +7,31 @@
 
   // Looks up a translated string; falls back to the key so a gap shows up instead of a blank.
   function t(key, ...values) {
-    return api.i18n.getMessage(key, values.map(String)) || key;
+    return globalThis.SAUDALABS_I18N.getMessage(key, values.map(String)) || key;
   }
 
   // Fills the static markup (data-i18n) and the version line.
   function applyStaticTexts() {
-    document.documentElement.lang = api.i18n.getUILanguage();
+    document.documentElement.lang = globalThis.SAUDALABS_I18N.getUILanguage();
     for (const el of document.querySelectorAll('[data-i18n]')) el.textContent = t(el.dataset.i18n);
     document.getElementById('subtitle').textContent = t('kit_subtitle', api.runtime.getManifest().version);
   }
   const MODULES = globalThis.SAUDALABS_TOOLKIT_MODULES || [];
   const urlMatches = globalThis.SAUDALABS_URL_MATCHES || (() => false);
   const PENDING_KEY = 'saudalabs_pending_enable';
+  const originOfMatch = globalThis.SAUDALABS_ORIGIN_OF_MATCH || ((p) => p);
+
+  // What to ask the browser for when a module is switched on (x.com is left out for AI Chat: it is only asked on Grok).
+  function requestOriginsFor(mod) {
+    return mod.coreOrigins || mod.origins;
+  }
+
+  // The host of the page you are on, if this module runs there.
+  function currentSiteOrigin(mod) {
+    const url = currentTab && currentTab.url ? currentTab.url : '';
+    const hit = (mod.matches || []).find((m) => urlMatches(url, [m]));
+    return hit ? originOfMatch(hit) : null;
+  }
 
   const modulesListEl = document.getElementById('modulesList');
   const activeCounterEl = document.getElementById('activeCounter');
@@ -77,7 +90,7 @@
           // Persist intent synchronously before permission prompt in case popup closes
           api.storage.local.set({ [PENDING_KEY]: mod.key });
 
-          const granted = await api.permissions.request({ origins: mod.origins });
+          const granted = await api.permissions.request({ origins: requestOriginsFor(mod) });
           if (!granted) {
             api.storage.local.remove(PENDING_KEY);
             checkboxEl.checked = false;
@@ -126,7 +139,7 @@
     showNotice('');
     try {
       api.storage.local.set({ [PENDING_KEY]: '*' });
-      const granted = await api.permissions.request({ origins: [...new Set(MODULES.flatMap((m) => m.origins))] });
+      const granted = await api.permissions.request({ origins: [...new Set(MODULES.flatMap((m) => requestOriginsFor(m)))] });
       if (!granted) {
         api.storage.local.remove(PENDING_KEY);
         showNotice(t('kit_noticePermDeclined', 'Own Your Data'));
@@ -148,7 +161,9 @@
     try {
       if (!enabledState[mod.key]) {
         api.storage.local.set({ [PENDING_KEY]: mod.key });
-        const granted = await api.permissions.request({ origins: mod.origins });
+        // 'any' modules only need the site you are on; the others ask for all of their sites.
+        const siteOrigin = mod.originsMode === 'any' ? currentSiteOrigin(mod) : null;
+        const granted = await api.permissions.request({ origins: siteOrigin ? [siteOrigin] : requestOriginsFor(mod) });
         if (!granted) {
           api.storage.local.remove(PENDING_KEY);
           showNotice(t('kit_noticePermRequired', mod.name));
@@ -166,6 +181,17 @@
         }
         render();
       } else {
+        // Enabled, but maybe not yet allowed on this particular site (for example Grok on x.com).
+        const siteOrigin = mod.originsMode === 'any' ? currentSiteOrigin(mod) : null;
+        if (siteOrigin) {
+          // Already allowed? Then the browser says yes without asking. (Firefox only accepts this as the first step after the click.)
+          const granted = await api.permissions.request({ origins: [siteOrigin] });
+          if (!granted) {
+            showNotice(t('kit_noticePermRequired', mod.name));
+            return;
+          }
+          await api.runtime.sendMessage({ type: 'SAUDALABS_TOOLKIT_GET_STATE' }); // registers the new site
+        }
         await api.runtime.sendMessage({
           type: 'SAUDALABS_TOOLKIT_ENSURE_INJECTED',
           moduleKey: mod.key,
@@ -268,6 +294,7 @@
       const checkbox = document.createElement('input');
       checkbox.type = 'checkbox';
       checkbox.checked = isActive;
+      checkbox.setAttribute('aria-label', t(isActive ? 'kit_switchDisable' : 'kit_switchEnable', mod.name));
       checkbox.addEventListener('change', () => handleToggle(mod, checkbox));
 
       const slider = document.createElement('span');
@@ -346,6 +373,8 @@
 
   enableAllEl.addEventListener('click', handleEnableAll);
   applyStaticTexts();
+  globalThis.SAUDALABS_I18N.onChange(() => { applyStaticTexts(); render(); });
+  document.querySelector('.footer').append(globalThis.SAUDALABS_I18N.picker());
   refreshState();
 
   // All cards drawn, all switches wired, and you read every line: that deserves a toggle labelled 'Active'.

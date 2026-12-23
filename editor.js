@@ -7,12 +7,12 @@
 
   // Looks up a translated string; falls back to the key so a gap shows up instead of a blank.
   function t(key, ...values) {
-    return api.i18n.getMessage(key, values.map(String)) || key;
+    return globalThis.SAUDALABS_I18N.getMessage(key, values.map(String)) || key;
   }
 
   // Fills the static markup: data-i18n -> text, data-i18n-title -> tooltip.
   function applyStaticTexts() {
-    document.documentElement.lang = api.i18n.getUILanguage();
+    document.documentElement.lang = globalThis.SAUDALABS_I18N.getUILanguage();
     for (const el of document.querySelectorAll('[data-i18n]')) el.textContent = t(el.dataset.i18n);
     for (const el of document.querySelectorAll('[data-i18n-title]')) el.title = t(el.dataset.i18nTitle);
   }
@@ -32,6 +32,9 @@
   const toolHighlight = document.getElementById('toolHighlight');
   const toolCallout = document.getElementById('toolCallout');
   const toolPan = document.getElementById('toolPan');
+  const toolArrow = document.getElementById('toolArrow');
+  const toolText = document.getElementById('toolText');
+  const toolCrop = document.getElementById('toolCrop');
   const btnUndo = document.getElementById('btnUndo');
   const btnZoom = document.getElementById('btnZoom');
 
@@ -46,6 +49,7 @@
   let activeTool = 'blur';
   let fitWidth = true;
   let captureTitle = 'full-page-capture';
+  let captureUrl = '';
   let dprScale = 1;
   const undoStack = [];
   // Undo keeps pixel snapshots, which get heavy fast: we cap both the number of steps and the total bytes
@@ -116,6 +120,17 @@
     return clean || 'saudalabs-capture';
   }
 
+  // domain_YYYY-MM-DD_title, so files sort by site and day and never collide.
+  function buildFileBase() {
+    let host = '';
+    try { host = new URL(captureUrl).hostname.replace(/^www\./, ''); } catch (_) {}
+    const d = new Date();
+    const pad = (n) => String(n).padStart(2, '0');
+    const date = `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+    const title = sanitizeFilename(captureTitle).slice(0, 40).replace(/-$/, '');
+    return [host ? sanitizeFilename(host) : '', date, title].filter(Boolean).join('_');
+  }
+
   // Classic invisible link click. The URL is revoked a few seconds later, once the download has started.
   function downloadBlob(blob, filename) {
     const url = URL.createObjectURL(blob);
@@ -135,10 +150,14 @@
       blur: toolBlur,
       highlight: toolHighlight,
       callout: toolCallout,
+      arrow: toolArrow,
+      text: toolText,
+      crop: toolCrop,
       pan: toolPan,
     };
     for (const [k, btn] of Object.entries(map)) {
       btn.classList.toggle('active', k === tool);
+      btn.setAttribute('aria-pressed', k === tool ? 'true' : 'false');
     }
     canvas.classList.toggle('mode-pan', tool === 'pan');
 
@@ -146,6 +165,9 @@
       blur: 'fpc_hintBlur',
       highlight: 'fpc_hintHighlight',
       callout: 'fpc_hintCallout',
+      arrow: 'fpc_hintArrow',
+      text: 'fpc_hintText',
+      crop: 'fpc_hintCrop',
       pan: 'fpc_hintPan',
     };
     toolHint.textContent = t(hints[tool] || hints.blur);
@@ -155,11 +177,10 @@
     btnUndo.disabled = undoStack.length === 0;
   }
 
-  // Saves the pixels about to be changed, then trims the history by count and bytes.
-  function pushUndoRegion(rx, ry, rw, rh) {
-    const imageData = ctx.getImageData(rx, ry, rw, rh);
-    undoStack.push({ rx, ry, rw, rh, imageData });
-    undoBytes += imageData.data.length;
+  // Adds an undo entry, then trims the history by count and bytes.
+  function pushUndoEntry(entry) {
+    undoStack.push(entry);
+    undoBytes += entry.imageData.data.length;
     // Keep at least the latest entry so the last edit can always be undone.
     while (undoStack.length > MAX_UNDO || (undoBytes > MAX_UNDO_BYTES && undoStack.length > 1)) {
       undoBytes -= undoStack.shift().imageData.data.length;
@@ -167,12 +188,28 @@
     updateUndoButton();
   }
 
-  // Puts the saved pixels back, as if nothing happened.
+  // Saves the pixels about to be changed (clipped to the canvas).
+  function pushUndoRegion(rx, ry, rw, rh) {
+    const x = Math.max(0, Math.floor(rx));
+    const y = Math.max(0, Math.floor(ry));
+    const w = Math.max(1, Math.min(canvas.width - x, Math.ceil(rw)));
+    const h = Math.max(1, Math.min(canvas.height - y, Math.ceil(rh)));
+    pushUndoEntry({ rx: x, ry: y, rw: w, rh: h, imageData: ctx.getImageData(x, y, w, h) });
+  }
+
+  // Puts the saved pixels back, as if nothing happened (a crop also gets its old size back).
   function undoLast() {
     const entry = undoStack.pop();
     if (!entry) return;
     undoBytes -= entry.imageData.data.length;
-    ctx.putImageData(entry.imageData, entry.rx, entry.ry);
+    if (entry.crop) {
+      canvas.width = entry.w;
+      canvas.height = entry.h;
+      ctx.putImageData(entry.imageData, 0, 0);
+      dimsBadge.textContent = `${canvas.width} × ${canvas.height} px`;
+    } else {
+      ctx.putImageData(entry.imageData, entry.rx, entry.ry);
+    }
     updateUndoButton();
     showToast(t('fpc_toastUndo'));
   }
@@ -246,6 +283,63 @@
     ctx.restore();
   }
 
+  // Red arrow from the first point to the second, with a filled head.
+  function applyArrow(from, to) {
+    const lw = Math.max(4, Math.round(4 * dprScale));
+    const head = lw * 4;
+    const pad = head + lw;
+    pushUndoRegion(Math.min(from.x, to.x) - pad, Math.min(from.y, to.y) - pad,
+      Math.abs(to.x - from.x) + pad * 2, Math.abs(to.y - from.y) + pad * 2);
+    const angle = Math.atan2(to.y - from.y, to.x - from.x);
+    ctx.save();
+    ctx.strokeStyle = '#ef4444';
+    ctx.fillStyle = '#ef4444';
+    ctx.lineWidth = lw;
+    ctx.lineCap = 'round';
+    ctx.beginPath();
+    ctx.moveTo(from.x, from.y);
+    ctx.lineTo(to.x - Math.cos(angle) * head * 0.6, to.y - Math.sin(angle) * head * 0.6);
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.moveTo(to.x, to.y);
+    ctx.lineTo(to.x - head * Math.cos(angle - Math.PI / 6), to.y - head * Math.sin(angle - Math.PI / 6));
+    ctx.lineTo(to.x - head * Math.cos(angle + Math.PI / 6), to.y - head * Math.sin(angle + Math.PI / 6));
+    ctx.closePath();
+    ctx.fill();
+    ctx.restore();
+  }
+
+  // Red text with a white outline (readable on any background), placed where you clicked.
+  function applyText(at) {
+    const text = window.prompt(t('fpc_textPrompt'), '');
+    if (!text || !text.trim()) return;
+    const size = Math.max(16, Math.round(22 * dprScale));
+    ctx.save();
+    ctx.font = `700 ${size}px -apple-system, "Segoe UI", Roboto, sans-serif`;
+    ctx.textBaseline = 'top';
+    const w = ctx.measureText(text).width;
+    pushUndoRegion(at.x - 4, at.y - 4, w + 12, size * 1.4 + 8);
+    ctx.lineJoin = 'round';
+    ctx.lineWidth = Math.max(3, Math.round(size / 5));
+    ctx.strokeStyle = '#ffffff';
+    ctx.strokeText(text, at.x, at.y);
+    ctx.fillStyle = '#dc2626';
+    ctx.fillText(text, at.x, at.y);
+    ctx.restore();
+  }
+
+  // Cuts the canvas down to the dragged rectangle. Undo brings the whole image back.
+  function applyCrop(rx, ry, rw, rh) {
+    const before = ctx.getImageData(0, 0, canvas.width, canvas.height);
+    const kept = ctx.getImageData(rx, ry, rw, rh);
+    pushUndoEntry({ crop: true, w: canvas.width, h: canvas.height, imageData: before });
+    canvas.width = rw;
+    canvas.height = rh;
+    ctx.putImageData(kept, 0, 0);
+    dimsBadge.textContent = `${canvas.width} × ${canvas.height} px`;
+    showToast(t('fpc_toastCrop'));
+  }
+
   // Mouse position on screen -> pixel on the canvas (the canvas is often displayed smaller than it really is).
   function clientToCanvasCoords(clientX, clientY) {
     const rect = canvas.getBoundingClientRect();
@@ -271,6 +365,28 @@
     const w = Math.abs(curCanvasPt.x - startCanvasPt.x) * dispScaleX;
     const h = Math.abs(curCanvasPt.y - startCanvasPt.y) * dispScaleY;
 
+    previewBox.style.transform = '';
+    previewBox.style.transformOrigin = '';
+    if (activeTool === 'text') {
+      previewBox.style.display = 'none';
+      return;
+    }
+    if (activeTool === 'arrow') {
+      const sx = startCanvasPt.x * dispScaleX;
+      const sy = startCanvasPt.y * dispScaleY;
+      const dx = curCanvasPt.x * dispScaleX - sx;
+      const dy = curCanvasPt.y * dispScaleY - sy;
+      previewBox.style.display = 'block';
+      previewBox.style.left = `${sx}px`;
+      previewBox.style.top = `${sy - 2}px`;
+      previewBox.style.width = `${Math.hypot(dx, dy)}px`;
+      previewBox.style.height = '4px';
+      previewBox.style.border = 'none';
+      previewBox.style.background = '#ef4444';
+      previewBox.style.transformOrigin = '0 50%';
+      previewBox.style.transform = `rotate(${Math.atan2(dy, dx)}rad)`;
+      return;
+    }
     previewBox.style.display = 'block';
     previewBox.style.left = `${x}px`;
     previewBox.style.top = `${y}px`;
@@ -286,6 +402,9 @@
     } else if (activeTool === 'callout') {
       previewBox.style.border = '3px solid #ef4444';
       previewBox.style.background = 'transparent';
+    } else if (activeTool === 'crop') {
+      previewBox.style.border = '2px dashed #facc15';
+      previewBox.style.background = 'rgba(250, 204, 21, 0.12)';
     }
   }
 
@@ -316,7 +435,19 @@
     const rw = Math.min(canvas.width - rx, Math.abs(curCanvasPt.x - startCanvasPt.x));
     const rh = Math.min(canvas.height - ry, Math.abs(curCanvasPt.y - startCanvasPt.y));
 
+    if (activeTool === 'text') {
+      applyText(startCanvasPt);
+      return;
+    }
+    if (activeTool === 'arrow') {
+      if (Math.hypot(curCanvasPt.x - startCanvasPt.x, curCanvasPt.y - startCanvasPt.y) >= 8) applyArrow(startCanvasPt, curCanvasPt);
+      return;
+    }
     if (rw < 4 || rh < 4) return;
+    if (activeTool === 'crop') {
+      if (rw >= 8 && rh >= 8) applyCrop(rx, ry, rw, rh);
+      return;
+    }
 
     pushUndoRegion(rx, ry, rw, rh);
     if (activeTool === 'blur') applyPixelate(rx, ry, rw, rh);
@@ -326,6 +457,11 @@
 
   // Ctrl/Cmd+Z, the only shortcut, and the only one you will ever need.
   window.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape' && dragging) {
+      dragging = false;
+      previewBox.style.display = 'none';
+      return;
+    }
     if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z') {
       e.preventDefault();
       undoLast();
@@ -336,6 +472,9 @@
   toolBlur.addEventListener('click', () => setActiveTool('blur'));
   toolHighlight.addEventListener('click', () => setActiveTool('highlight'));
   toolCallout.addEventListener('click', () => setActiveTool('callout'));
+  toolArrow.addEventListener('click', () => setActiveTool('arrow'));
+  toolText.addEventListener('click', () => setActiveTool('text'));
+  toolCrop.addEventListener('click', () => setActiveTool('crop'));
   toolPan.addEventListener('click', () => setActiveTool('pan'));
   btnUndo.addEventListener('click', undoLast);
 
@@ -350,7 +489,7 @@
   btnPng.addEventListener('click', () => {
     canvas.toBlob((blob) => {
       if (!blob) return;
-      downloadBlob(blob, `${sanitizeFilename(captureTitle)}.png`);
+      downloadBlob(blob, `${buildFileBase()}.png`);
       showToast(t('fpc_toastPng'));
     }, 'image/png');
   });
@@ -365,7 +504,7 @@
     tctx.drawImage(canvas, 0, 0);
     tmp.toBlob((blob) => {
       if (!blob) return;
-      downloadBlob(blob, `${sanitizeFilename(captureTitle)}.jpg`);
+      downloadBlob(blob, `${buildFileBase()}.jpg`);
       showToast(t('fpc_toastJpg'));
     }, 'image/jpeg', 0.92);
   });
@@ -378,7 +517,7 @@
       const mode = pdfModeSel.value === 'single' ? 'single' : 'a4';
       const { bytes, pageCount } = await pdfLib.buildPdfFromCanvas(canvas, { mode, quality: 0.92 });
       const blob = new Blob([bytes], { type: 'application/pdf' });
-      downloadBlob(blob, `${sanitizeFilename(captureTitle)}.pdf`);
+      downloadBlob(blob, `${buildFileBase()}.pdf`);
       showToast(pageCount === 1 ? t('fpc_toastPdfOne') : t('fpc_toastPdfMany', pageCount));
     } catch (err) {
       showBanner(t('fpc_pdfFailed', err && err.message ? err.message : err));
@@ -414,6 +553,7 @@
   // places each frame at its scroll offset (scaled to device pixels) on a white page, clipped at the canvas height limit.
   async function renderCapturePayload(payload) {
     captureTitle = payload.title || 'saudalabs-capture';
+    captureUrl = payload.url || '';
     document.title = `${captureTitle} – Full Page Capture`;
 
     const frames = payload.frames || [];
@@ -424,7 +564,7 @@
     const firstImg = await loadImage(frames[0].dataUrl);
 
     if (payload.mode === 'visible') {
-      dprScale = (payload.meta && payload.meta.dpr) || 1;
+      dprScale = window.devicePixelRatio || 1;
       canvas.width = firstImg.naturalWidth;
       canvas.height = firstImg.naturalHeight;
       ctx.drawImage(firstImg, 0, 0);
@@ -449,8 +589,13 @@
       dprScale = scaleX;
 
       const maxH = meta.maxCanvasHeightPx || 16000;
-      const targetW = firstImg.naturalWidth;
-      const targetH = Math.min(maxH, Math.max(firstImg.naturalHeight, Math.round((meta.scrollHeight || 0) * scaleY)));
+      // Inner-scroller captures keep only the scrolling panel's rectangle of every screenshot.
+      const sc = meta.scroller || null;
+      const srcX = sc ? Math.round(sc.x * scaleX) : 0;
+      const srcY = sc ? Math.round(sc.y * scaleY) : 0;
+      const targetW = sc ? Math.min(firstImg.naturalWidth - srcX, Math.round(sc.w * scaleX)) : firstImg.naturalWidth;
+      const frameH = sc ? Math.min(firstImg.naturalHeight - srcY, Math.round(sc.h * scaleY)) : firstImg.naturalHeight;
+      const targetH = Math.min(maxH, Math.max(frameH, Math.round((meta.scrollHeight || 0) * scaleY)));
 
       canvas.width = targetW;
       canvas.height = targetH;
@@ -464,13 +609,15 @@
         dimsBadge.textContent = `${i + 1} / ${frames.length}`;
         const dy = Math.round((frames[i].actualY || 0) * scaleY);
         if (dy >= targetH) continue;
-        const availH = Math.min(img.naturalHeight, targetH - dy);
-        ctx.drawImage(img, 0, 0, img.naturalWidth, availH, 0, dy, targetW, availH);
+        const availH = Math.min(frameH, targetH - dy);
+        ctx.drawImage(img, srcX, srcY, targetW, availH, 0, dy, targetW, availH);
       }
 
-      if (meta.truncated) {
-        showBanner(t('fpc_bannerTruncated', maxH.toLocaleString()));
-      }
+      const notes = [];
+      if (meta.truncated) notes.push(t('fpc_bannerTruncated', maxH.toLocaleString()));
+      if (meta.notice === 'switched') notes.push(t('fpc_bannerSwitched'));
+      if (meta.notice === 'noScroll') notes.push(t('fpc_bannerNoScroll'));
+      if (notes.length) showBanner(notes.join(' '));
     }
 
     dimsBadge.textContent = `${canvas.width} × ${canvas.height} px`;
@@ -511,8 +658,15 @@
       if (api.storage && api.storage.local) {
         const key = `fpc_cap_${id}`;
         const stored = await api.storage.local.get(key);
-        if (stored && stored[key]) {
-          await renderCapturePayload(stored[key]);
+        const head = stored && stored[key];
+        if (head && Array.isArray(head.frames)) {
+          for (let i = 0; i < head.frames.length; i += 1) {
+            const fk = `${key}_f${i}`;
+            const part = await api.storage.local.get(fk);
+            if (!part || !part[fk]) throw new Error(t('fpc_errLoadCapture'));
+            head.frames[i].dataUrl = part[fk];
+          }
+          await renderCapturePayload(head);
           return;
         }
       }
@@ -526,6 +680,7 @@
   }
 
   applyStaticTexts();
+  canvas.setAttribute('aria-label', t('fpc_canvasLabel'));
   init();
 
   // Congratulations, you reached the end of the editor: no pixel was harmed on the way.

@@ -1,6 +1,6 @@
 {
   "kit_extDescription": {
-    "message": "5 ferramentas locais e privadas em 1: captura de página, transcrição do YouTube, chat de IA, favoritos do X e top posts do IG."
+    "message": "Cinco ferramentas locais em uma: captura de página, YouTube, chats de IA, favoritos do X e Instagram. Sem rastreamento."
   },
   "kit_subtitle": {
     "message": "SaudaLabs Toolkit · v$1"
@@ -27,13 +27,13 @@
     "message": "Ativar e abrir na aba atual"
   },
   "kit_capFull": {
-    "message": "Capturar página inteira"
+    "message": "Página inteira"
   },
   "kit_capVisible": {
-    "message": "Área visível"
+    "message": "Só a tela"
   },
   "kit_capRegion": {
-    "message": "Selecionar região"
+    "message": "Um pedaço"
   },
   "kit_noticePermDeclined": {
     "message": "Permissão negada para $1. Nada foi ativado."
@@ -63,7 +63,7 @@
     "message": "Arraste na página para selecionar a região…"
   },
   "kit_footerText": {
-    "message": "100% gratuito e local, da SaudaLabs · Sem rastreio"
+    "message": "100% local, da SaudaLabs · Sem rastreio"
   },
   "kit_footerLink": {
     "message": "Apoie ou peça recurso novo, ajuste ou app novo ↗"
@@ -88,6 +88,298 @@
   },
   "kit_errNoPermission": {
     "message": "Permissão do site não concedida"
+  },
+  "kit_enableAll": {
+    "message": "Ligar tudo"
+  },
+  "kit_enableAllTip": {
+    "message": "Pede a permissão dos sites uma vez só"
+  },
+  "kit_capTip": {
+    "message": "Mais rápido: botão direito na página e 📸, ou Alt+Shift+1."
+  },
+  "kit_capLoaded": {
+    "message": "Só o já carregado"
+  },
+  "kit_capLoadedTip": {
+    "message": "Não busca posts novos. Role até onde quiser e use este."
+  },
+  "kit_errModuleOff": {
+    "message": "A captura de página está desligada. Ative no popup do toolkit."
+  },
+  "ai_ext_description": {
+    "message": "Exporte chats do ChatGPT, Claude, Gemini, Grok e Perplexity em Markdown, PDF, JSON, TXT ou HTML. ZIP em lote. 100% local."
+  },
+  "ai_popup_intro": {
+    "message": "Abra qualquer conversa de IA para exportar em Markdown, TXT, JSON ou HTML para impressão, ou junte vários chats em um pacote local:"
+  },
+  "ai_popup_tip_button": {
+    "message": "Clique em **Exportar chat** na barra do canto superior direito"
+  },
+  "ai_popup_tip_menu": {
+    "message": "Ou no menu **•••** da conversa"
+  },
+  "ai_popup_tip_icon": {
+    "message": "Ou clique neste ícone da barra de ferramentas com um chat aberto"
+  },
+  "ai_popup_indie": {
+    "message": "☕ SaudaLabs · Independente"
+  },
+  "ai_popup_support": {
+    "message": "☕ Apoie ou peça recurso novo, ajuste ou app novo ↗"
+  },
+  "ai_launcher_tab": {
+    "message": "IA"
+  },
+  "ai_export_chat": {
+    "message": "Exportar chat"
+  },
+  "ai_export_all_chats": {
+    "message": "Exportar todos os chats"
+  },
+  "ai_header_btn_tip": {
+    "message": "Exporte este chat ou vários de uma vez (MD / TXT / JSON / HTML)"
+  },
+  "ai_kofi_title": {
+    "message": "☕ 100% grátis, aberto e privado (SaudaLabs)"
+  },
+  "ai_kofi_text": {
+    "message": "Economizou tempo ou quer um recurso novo, ajuste ou app novo? Apoie o desenvolvimento independente no Ko-fi."
+  },
+  "ai_kofi_support": {
+    "message": "☕ Apoie ou peça recurso novo, ajuste ou app novo ↗"
+  },
+  "ai_footer_local": {
+    "message": "100% local no seu navegador · Nenhum dado coletado"
+  },
+  "ai_footer_support": {
+    "message": "☕ Apoie ou peça recurso novo, ajuste ou app novo no Ko-fi ↗"
+  },
+  "ai_flash_copied": {
+    "message": "Copiado!"
+  },
+  "ai_flash_failed": {
+    "message": "Falhou"
+  },
+  "ai_flash_saved": {
+    "message": "Salvo"
+  },
+  "ai_search_messages": {
+    "message": "Buscar mensagens..."
+  },
+  "ai_chk_user": {
+    "message": "Você"
+  },
+  "ai_chk_ai": {
+    "message": "IA"
+  },
+  "ai_copy_md": {
+    "message": "Copiar MD"
+  },
+  "ai_help_copy_body": {
+    "message": "Copia o Markdown formatado, com blocos de código, direto para a área de transferência."
+  },
+  "ai_help_refresh_body": {
+    "message": "Lê de novo a conversa ativa a partir da página/sessão."
+  },
+  "ai_loading_title": {
+    "message": "Carregando..."
+  },
+  "ai_loading_help": {
+    "message": "Lendo a conversa localmente, a partir da sua sessão ativa..."
+  },
+  "ai_loading_body": {
+    "message": "Carregando a conversa atual localmente..."
+  },
+  "ai_empty_no_messages": {
+    "message": "Ainda não há mensagens nesta tela. Abra um chat (ou vá para a aba \"Todos os chats (lote)\" para exportar qualquer conversa direto!)."
+  },
+  "ai_empty_no_match": {
+    "message": "Nenhuma mensagem combina com a busca ou o filtro."
+  },
+  "ai_role_user": {
+    "message": "Você"
+  },
+  "ai_msg_copy": {
+    "message": "Copiar"
+  },
+  "ai_help_selected_one": {
+    "message": "$p1$ chat selecionado",
+    "placeholders": {
+      "p1": {
+        "content": "$1"
+      }
+    }
+  },
+  "ai_help_selected_other": {
+    "message": "$p1$ chats selecionados",
+    "placeholders": {
+      "p1": {
+        "content": "$1"
+      }
+    }
+  },
+  "ai_help_found": {
+    "message": "$p1$ chats encontrados",
+    "placeholders": {
+      "p1": {
+        "content": "$1"
+      }
+    }
+  },
+  "ai_help_msgs_words": {
+    "message": "$p1$ mensagens · $p2$ palavras",
+    "placeholders": {
+      "p1": {
+        "content": "$1"
+      },
+      "p2": {
+        "content": "$2"
+      }
+    }
+  },
+  "ai_help_hover": {
+    "message": "Passe o mouse sobre um botão de exportação para ver o formato e os campos."
+  },
+  "ai_batch_unsupported": {
+    "message": "O lote por API funciona no ChatGPT e no Claude. Clique em um chat abaixo para abri-lo e exportar."
+  },
+  "ai_batch_sidebar_loaded": {
+    "message": "$1 chats encontrados na barra lateral do $2. Filtre por Projeto/Gem ou clique para abrir e exportar."
+  },
+  "ai_err_extract_title": {
+    "message": "Não foi possível ler o chat"
+  },
+  "ai_err_extract_body": {
+    "message": "Tente recarregar a página ou rolar a conversa e depois clique em Atualizar."
+  },
+  "ai_batch_loading": {
+    "message": "Carregando suas conversas do $p1$ localmente...",
+    "placeholders": {
+      "p1": {
+        "content": "$1"
+      }
+    }
+  },
+  "ai_batch_loaded": {
+    "message": "$p1$ conversas carregadas localmente. Selecione quantas quiser e exporte tudo de uma vez.",
+    "placeholders": {
+      "p1": {
+        "content": "$1"
+      }
+    }
+  },
+  "ai_batch_none": {
+    "message": "Nenhuma conversa retornou ainda. Confira se você está logado no $p1$.",
+    "placeholders": {
+      "p1": {
+        "content": "$1"
+      }
+    }
+  },
+  "ai_batch_load_failed": {
+    "message": "Não foi possível carregar a lista de conversas do $p1$.",
+    "placeholders": {
+      "p1": {
+        "content": "$1"
+      }
+    }
+  },
+  "ai_batch_selected_latest": {
+    "message": "Selecionados os $p1$ chats mais recentes que combinam.",
+    "placeholders": {
+      "p1": {
+        "content": "$1"
+      }
+    }
+  },
+  "ai_batch_none_fetched": {
+    "message": "Não foi possível buscar mensagens dos chats selecionados."
+  },
+  "ai_batch_summary_done": {
+    "message": "$p1$ de $p2$ exportados",
+    "placeholders": {
+      "p1": {
+        "content": "$1"
+      },
+      "p2": {
+        "content": "$2"
+      }
+    }
+  },
+  "ai_batch_summary_failed": {
+    "message": "; $p1$ com falha: $p2$",
+    "placeholders": {
+      "p1": {
+        "content": "$1"
+      },
+      "p2": {
+        "content": "$2"
+      }
+    }
+  },
+  "ai_batch_summary_empty": {
+    "message": "; $p1$ vazios",
+    "placeholders": {
+      "p1": {
+        "content": "$1"
+      }
+    }
+  },
+  "ai_search_chats": {
+    "message": "Buscar chats ou projetos do $p1$...",
+    "placeholders": {
+      "p1": {
+        "content": "$1"
+      }
+    }
+  },
+  "ai_project_general": {
+    "message": "Geral"
+  },
+  "ai_list_loading": {
+    "message": "Carregando sua lista de conversas localmente..."
+  },
+  "ai_list_nomatch": {
+    "message": "Nenhum chat combina com \"$p1$\".",
+    "placeholders": {
+      "p1": {
+        "content": "$1"
+      }
+    }
+  },
+  "ai_list_empty": {
+    "message": "Nenhuma conversa encontrada ainda."
+  },
+  "ai_open": {
+    "message": "Abrir ↗"
+  },
+  "ai_tab_current": {
+    "message": "Chat atual"
+  },
+  "ai_untitled_chat": {
+    "message": "Chat sem título"
+  },
+  "ai_untitled_project_chat": {
+    "message": "Chat de projeto sem título"
+  },
+  "ai_untitled_claude_chat": {
+    "message": "Chat do Claude sem título"
+  },
+  "ai_sidebar": {
+    "message": "Barra lateral"
+  },
+  "ai_popup_reload": {
+    "message": "Esta aba foi aberta antes da atualização da extensão. Recarregue a aba e tente de novo."
+  },
+  "ai_cmd_open": {
+    "message": "Abrir o AI Chat Exporter no chat atual"
+  },
+  "ai_kit_note": {
+    "message": "Quer as 5 extensões em uma só? Conheça o kit SaudaLabs ↗"
+  },
+  "fpc_extDescription": {
+    "message": "Capturas de página inteira em PNG, JPG e PDF, com desfoque, setas, texto e recorte. 100% local, sem rastreamento."
   },
   "fpc_edTitle": {
     "message": "Editor de captura – Full Page Capture da SaudaLabs"
@@ -219,7 +511,7 @@
     "message": "Nenhum quadro de captura encontrado."
   },
   "fpc_bannerTruncated": {
-    "message": "A página passou do limite seguro de altura do navegador (~$1 px). A parte de cima foi capturada direitinho, sem travar."
+    "message": "A página é maior que o limite da captura (4 imagens de ~$1 px), então ela termina aqui."
   },
   "fpc_errNoId": {
     "message": "Nenhuma captura indicada. Clique no ícone da extensão em qualquer página para capturar."
@@ -254,381 +546,899 @@
   "fpc_regionBanner": {
     "message": "Arraste para selecionar a região · Esc para cancelar"
   },
-  "ai_launcher_tab": {
-    "message": "IA"
+  "fpc_popSubtitle": {
+    "message": "PNG, JPG e PDF · Editor de desfoque grátis"
   },
-  "ai_export_chat": {
-    "message": "Exportar chat"
+  "fpc_popPrivacy": {
+    "message": "Só acessa a aba que você captura · 100% local"
   },
-  "ai_export_all_chats": {
-    "message": "Exportar todos os chats"
+  "fpc_popFullTitle": {
+    "message": "Página inteira"
   },
-  "ai_header_btn_tip": {
-    "message": "Exporte este chat ou vários de uma vez (MD / TXT / JSON / HTML)"
+  "fpc_popFullDesc": {
+    "message": "Rola até o fim e espera carregar mais. Em feeds sem fim, aperte Esc quando bastar: o que já pegou fica salvo."
   },
-  "ai_kofi_title": {
-    "message": "☕ 100% grátis, aberto e privado (SaudaLabs)"
+  "fpc_popLoadedTitle": {
+    "message": "Só até onde já carregou"
   },
-  "ai_kofi_text": {
-    "message": "Economizou tempo ou quer um recurso novo, ajuste ou app novo? Apoie o desenvolvimento independente no Ko-fi."
+  "fpc_popLoadedDesc": {
+    "message": "Não busca posts novos. Role até onde quiser e use este."
   },
-  "ai_kofi_support": {
-    "message": "☕ Apoie ou peça recurso novo, ajuste ou app novo ↗"
+  "fpc_popVisibleTitle": {
+    "message": "Só a tela"
   },
-  "ai_footer_local": {
-    "message": "100% local no seu navegador · Nenhum dado coletado"
+  "fpc_popVisibleDesc": {
+    "message": "Exatamente o que você está vendo agora"
   },
-  "ai_footer_support": {
-    "message": "☕ Apoie ou peça recurso novo, ajuste ou app novo no Ko-fi ↗"
+  "fpc_popRegionTitle": {
+    "message": "Um pedaço da tela"
   },
-  "ai_flash_copied": {
-    "message": "Copiado!"
+  "fpc_popRegionDesc": {
+    "message": "Arraste para escolher a área"
   },
-  "ai_flash_failed": {
-    "message": "Falhou"
+  "fpc_popFooter": {
+    "message": "Sem rastreio · Sem paywall · Por SaudaLabs"
   },
-  "ai_flash_saved": {
-    "message": "Salvo"
+  "fpc_popKofi": {
+    "message": "Apoie ou peça recurso novo, ajuste ou app novo no Ko-fi ☕"
   },
-  "ai_search_messages": {
-    "message": "Buscar mensagens..."
+  "fpc_popStatusFull": {
+    "message": "Rolando até o fim… fique nesta aba. Esc para e guarda o que já pegou."
   },
-  "ai_chk_user": {
-    "message": "Você"
+  "fpc_popStatusLoaded": {
+    "message": "Capturando o que já carregou… mantenha esta aba aberta (Esc para parar)."
   },
-  "ai_chk_ai": {
-    "message": "IA"
+  "fpc_popStatusVisible": {
+    "message": "Capturando a área visível…"
   },
-  "ai_chk_thinking": {
-    "message": "Raciocínio"
+  "fpc_popStatusRegion": {
+    "message": "Abrindo o seletor de região na página…"
   },
-  "ai_thinking_tip": {
-    "message": "Inclui os blocos de raciocínio do Claude / ChatGPT (vêm direto da API da sessão, não precisa expandir na página)"
+  "fpc_menuTitle": {
+    "message": "📸 Tirar print desta página"
   },
-  "ai_copy_md": {
-    "message": "Copiar MD"
+  "fpc_popTip": {
+    "message": "Mais rápido: clique com o botão direito na página e escolha 📸, ou use os atalhos acima."
   },
-  "ai_help_copy_title": {
-    "message": "Copiar Markdown"
+  "fpc_errBusy": {
+    "message": "Já existe uma captura em andamento. Espere um instante."
   },
-  "ai_help_copy_body": {
-    "message": "Copia o Markdown formatado, com blocos de código, direto para a área de transferência."
+  "fpc_errTabSwitched": {
+    "message": "Você trocou de aba durante a captura, então nada foi salvo. Mantenha a página à frente até terminar."
   },
-  "ai_help_md_title": {
-    "message": "Markdown (.md)"
+  "fpc_errPageTimeout": {
+    "message": "A página parou de responder. Recarregue e tente de novo."
   },
-  "ai_help_md_body": {
-    "message": "Nota para Obsidian/Notion com título, URL de origem e blocos de código preservados."
+  "fpc_bannerSwitched": {
+    "message": "A captura parou porque você saiu da aba. Só a parte capturada até ali aparece."
   },
-  "ai_help_txt_title": {
-    "message": "Texto simples (.txt)"
+  "fpc_bannerNoScroll": {
+    "message": "Esta página parece rolar dentro de um painel que não foi detectado, então só a parte visível foi capturada."
   },
-  "ai_help_txt_body": {
-    "message": "Texto limpo com marcadores [USER]/[IA]. Abre no Bloco de Notas ou no Word."
+  "fpc_toolArrow": {
+    "message": "Seta"
   },
-  "ai_help_json_title": {
-    "message": "JSON (.json)"
+  "fpc_toolArrowTip": {
+    "message": "Arraste para desenhar uma seta vermelha"
   },
-  "ai_help_json_body": {
-    "message": "Backup estruturado completo, com metadados, Markdown e texto simples."
+  "fpc_hintArrow": {
+    "message": "Arraste da base até a ponta da seta. Ctrl+Z desfaz."
   },
-  "ai_help_html_title": {
-    "message": "HTML para impressão (.html)"
+  "fpc_toolText": {
+    "message": "Texto"
   },
-  "ai_help_html_body": {
-    "message": "Página offline independente, com cartões estilizados. Aperte Ctrl+P para salvar em PDF."
+  "fpc_toolTextTip": {
+    "message": "Clique para adicionar texto"
   },
-  "ai_help_refresh_title": {
-    "message": "Atualizar"
+  "fpc_hintText": {
+    "message": "Clique onde o texto deve começar e digite. Ctrl+Z desfaz."
   },
-  "ai_help_refresh_body": {
-    "message": "Lê de novo a conversa ativa a partir da página/sessão."
+  "fpc_toolCrop": {
+    "message": "Recortar"
   },
-  "ai_loading_title": {
-    "message": "Carregando..."
+  "fpc_toolCropTip": {
+    "message": "Arraste para manter só essa parte da imagem"
   },
-  "ai_loading_help": {
-    "message": "Lendo a conversa localmente, a partir da sua sessão ativa..."
+  "fpc_hintCrop": {
+    "message": "Arraste a área que quer manter. Ctrl+Z restaura a imagem inteira."
   },
-  "ai_loading_body": {
-    "message": "Carregando a conversa atual localmente..."
-  },
-  "ai_empty_no_messages": {
-    "message": "Ainda não há mensagens nesta tela. Abra um chat (ou vá para a aba \"Todos os chats (lote)\" para exportar qualquer conversa direto!)."
-  },
-  "ai_empty_no_match": {
-    "message": "Nenhuma mensagem combina com a busca ou o filtro."
-  },
-  "ai_role_user": {
-    "message": "Você"
-  },
-  "ai_msg_copy": {
-    "message": "Copiar"
-  },
-  "ai_help_selected_one": {
-    "message": "$p1$ chat selecionado",
-    "placeholders": {
-      "p1": {
-        "content": "$1"
-      }
-    }
-  },
-  "ai_help_selected_other": {
-    "message": "$p1$ chats selecionados",
-    "placeholders": {
-      "p1": {
-        "content": "$1"
-      }
-    }
-  },
-  "ai_help_found": {
-    "message": "$p1$ chats encontrados",
-    "placeholders": {
-      "p1": {
-        "content": "$1"
-      }
-    }
-  },
-  "ai_help_batch_default": {
-    "message": "Marque os chats que quiser e exporte todos em um único arquivo Markdown, TXT ou JSON."
-  },
-  "ai_help_msgs_words": {
-    "message": "$p1$ mensagens · $p2$ palavras",
-    "placeholders": {
-      "p1": {
-        "content": "$1"
-      },
-      "p2": {
-        "content": "$2"
-      }
-    }
-  },
-  "ai_help_hover": {
-    "message": "Passe o mouse sobre um botão de exportação para ver o formato e os campos."
-  },
-  "ai_batch_unsupported": {
-    "message": "O lote por API funciona no ChatGPT e no Claude. Clique em um chat abaixo para abri-lo e exportar."
-  },
-  "ai_batch_loading": {
-    "message": "Carregando suas conversas do $p1$ localmente...",
-    "placeholders": {
-      "p1": {
-        "content": "$1"
-      }
-    }
-  },
-  "ai_batch_loaded": {
-    "message": "$p1$ conversas carregadas localmente. Selecione quantas quiser e exporte tudo de uma vez.",
-    "placeholders": {
-      "p1": {
-        "content": "$1"
-      }
-    }
-  },
-  "ai_batch_none": {
-    "message": "Nenhuma conversa retornou ainda. Confira se você está logado no $p1$.",
-    "placeholders": {
-      "p1": {
-        "content": "$1"
-      }
-    }
-  },
-  "ai_batch_load_failed": {
-    "message": "Não foi possível carregar a lista de conversas do $p1$.",
-    "placeholders": {
-      "p1": {
-        "content": "$1"
-      }
-    }
-  },
-  "ai_batch_selected_latest": {
-    "message": "Selecionados os $p1$ chats mais recentes que combinam.",
-    "placeholders": {
-      "p1": {
-        "content": "$1"
-      }
-    }
-  },
-  "ai_batch_fetching": {
-    "message": "Buscando $p1$ / $p2$: $p3$...",
-    "placeholders": {
-      "p1": {
-        "content": "$1"
-      },
-      "p2": {
-        "content": "$2"
-      },
-      "p3": {
-        "content": "$3"
-      }
-    }
-  },
-  "ai_batch_none_fetched": {
-    "message": "Não foi possível buscar mensagens dos chats selecionados."
-  },
-  "ai_batch_summary_done": {
-    "message": "$p1$ de $p2$ exportados",
-    "placeholders": {
-      "p1": {
-        "content": "$1"
-      },
-      "p2": {
-        "content": "$2"
-      }
-    }
-  },
-  "ai_batch_summary_failed": {
-    "message": "; $p1$ com falha: $p2$",
-    "placeholders": {
-      "p1": {
-        "content": "$1"
-      },
-      "p2": {
-        "content": "$2"
-      }
-    }
-  },
-  "ai_batch_summary_empty": {
-    "message": "; $p1$ vazios",
-    "placeholders": {
-      "p1": {
-        "content": "$1"
-      }
-    }
-  },
-  "ai_search_chats": {
-    "message": "Buscar chats ou projetos do $p1$...",
-    "placeholders": {
-      "p1": {
-        "content": "$1"
-      }
-    }
-  },
-  "ai_filter_project_tip": {
-    "message": "Filtrar chats por Projeto, Gem ou Notebook"
-  },
-  "ai_all_projects": {
-    "message": "Todos os projetos / Gems ($p1$)",
-    "placeholders": {
-      "p1": {
-        "content": "$1"
-      }
-    }
-  },
-  "ai_project_general": {
-    "message": "Geral"
-  },
-  "ai_batch_thinking_tip": {
-    "message": "Inclui os blocos de raciocínio do Claude / ChatGPT na exportação em lote"
-  },
-  "ai_latest_label": {
-    "message": "Últimos:"
-  },
-  "ai_latest_tip": {
-    "message": "Digite quantos chats recentes selecionar (ex.: 10, 25, 50) e clique em Escolher"
-  },
-  "ai_pick": {
-    "message": "Escolher"
-  },
-  "ai_pick_title": {
-    "message": "Selecionar os N últimos chats"
-  },
-  "ai_pick_body": {
-    "message": "Seleciona os N chats mais recentes (dentro do filtro de projeto/busca) para exportar em lote com 1 clique."
-  },
-  "ai_all": {
+  "fpc_textPrompt": {
+    "message": "Texto a adicionar na imagem:"
+  },
+  "fpc_toastCrop": {
+    "message": "Imagem recortada"
+  },
+  "fpc_canvasLabel": {
+    "message": "Prévia da captura"
+  },
+  "fpc_popDelay": {
+    "message": "Aguardar 3 s antes de capturar"
+  },
+  "fpc_popKit": {
+    "message": "Quer as 5 extensões em uma só? Kit SaudaLabs ↗"
+  },
+  "ig_ext_description": {
+    "message": "Ordene perfis do Instagram por curtidas, comentários ou views. Filtre por tipo e data, busque legendas e exporte. 100% local."
+  },
+  "ig_err_rate_limit": {
+    "message": "O Instagram limitou as requisições. Espere alguns minutos e tente de novo."
+  },
+  "ig_err_http": {
+    "message": "O Instagram retornou o erro $1. Confira se você está logado e se o perfil está acessível."
+  },
+  "ig_err_api": {
+    "message": "Erro do Instagram: $1"
+  },
+  "ig_err_unexpected": {
+    "message": "Resposta inesperada do Instagram. Este perfil pode ser privado ou exigir login."
+  },
+  "ig_err_fetch_failed": {
+    "message": "Não foi possível buscar os posts."
+  },
+  "ig_brand": {
+    "message": "🔥 Top Posts"
+  },
+  "ig_launcher_show": {
+    "message": "Mostrar o botão Top Posts"
+  },
+  "ig_launcher_open_title": {
+    "message": "Analisar os posts mais populares de @$1"
+  },
+  "ig_launcher_hide_title": {
+    "message": "Reduzir o botão"
+  },
+  "ig_launcher_hide_aria": {
+    "message": "Reduzir o botão Top Posts"
+  },
+  "ig_type_photo": {
+    "message": "Foto"
+  },
+  "ig_type_video": {
+    "message": "Vídeo"
+  },
+  "ig_type_carousel": {
+    "message": "Carrossel"
+  },
+  "ig_pill_all": {
     "message": "Todos"
   },
-  "ai_all_title": {
-    "message": "Selecionar todos os exibidos"
+  "ig_pill_photos": {
+    "message": "Fotos"
   },
-  "ai_all_body": {
-    "message": "Marca todas as conversas visíveis na lista (ótimo para exportar uma pasta de projeto inteira!)."
+  "ig_pill_videos": {
+    "message": "Vídeos"
   },
-  "ai_none": {
-    "message": "Nenhum"
+  "ig_pill_carousels": {
+    "message": "Carrosséis"
   },
-  "ai_none_title": {
-    "message": "Limpar seleção"
+  "ig_export_badge_all": {
+    "message": "Todos os $1 correspondentes"
   },
-  "ai_none_body": {
-    "message": "Desmarca todas as conversas selecionadas."
+  "ig_export_badge_top": {
+    "message": "Top $1 de $2"
   },
-  "ai_export_md": {
-    "message": "Exportar MD ($p1$)",
-    "placeholders": {
-      "p1": {
-        "content": "$1"
-      }
-    }
+  "ig_txt_likes": {
+    "message": "Curtidas: $1"
   },
-  "ai_bmd_title": {
-    "message": "Markdown em lote (.md)"
+  "ig_txt_likes_hidden": {
+    "message": "Curtidas: ocultas"
   },
-  "ai_bmd_body": {
-    "message": "Busca todos os chats marcados de uma vez e baixa um único arquivo .md (pronto para Obsidian/Notion)."
+  "ig_txt_comments": {
+    "message": "Comentários: $1"
   },
-  "ai_bjson_title": {
-    "message": "JSON em lote (.json)"
+  "ig_txt_views": {
+    "message": "Views: $1"
   },
-  "ai_bjson_body": {
-    "message": "Baixa todos os chats marcados em um único arquivo .json estruturado."
+  "ig_txt_no_caption": {
+    "message": "(sem legenda)"
   },
-  "ai_btxt_title": {
-    "message": "TXT em lote (.txt)"
+  "ig_copied_n": {
+    "message": "✓ $1 copiados"
   },
-  "ai_btxt_body": {
-    "message": "Baixa todos os chats marcados em um único arquivo de texto simples."
+  "ig_copy_failed": {
+    "message": "Falha ao copiar"
   },
-  "ai_stop": {
+  "ig_btn_scanning": {
+    "message": "Analisando…"
+  },
+  "ig_btn_rescan": {
+    "message": "Reanalisar"
+  },
+  "ig_btn_load_more": {
+    "message": "Carregar +$1"
+  },
+  "ig_btn_load_more_all": {
+    "message": "Carregar o resto"
+  },
+  "ig_btn_fresh_title": {
+    "message": "Recomeçar do zero"
+  },
+  "ig_btn_start": {
+    "message": "Iniciar análise"
+  },
+  "ig_btn_stop": {
     "message": "Parar"
   },
-  "ai_more_title": {
-    "message": "Carregar 50 chats mais antigos"
+  "ig_count_posts": {
+    "message": "$1 posts"
   },
-  "ai_more_body": {
-    "message": "Carrega as próximas 50 conversas do seu histórico do ChatGPT."
+  "ig_count_showing": {
+    "message": "Mostrando $1 de $2"
   },
-  "ai_list_loading": {
-    "message": "Carregando sua lista de conversas localmente..."
+  "ig_kofi_title": {
+    "message": "☕ 100% grátis e privado — feito por um criador independente"
   },
-  "ai_list_nomatch": {
-    "message": "Nenhum chat combina com \"$p1$\".",
-    "placeholders": {
-      "p1": {
-        "content": "$1"
-      }
-    }
+  "ig_kofi_text": {
+    "message": "Economizou tempo ou quer um recurso novo, ajuste ou app novo? Dê um oi ou apoie o desenvolvimento no Ko-fi."
   },
-  "ai_list_empty": {
-    "message": "Nenhuma conversa encontrada ainda."
+  "ig_kofi_link": {
+    "message": "☕ Apoie ou peça recurso novo, ajuste ou app novo ↗"
   },
-  "ai_open": {
+  "ig_kofi_dismiss": {
+    "message": "Dispensar o cartão de apoio"
+  },
+  "ig_footer_privacy": {
+    "message": "100% local no seu navegador · Nenhum dado coletado"
+  },
+  "ig_footer_support": {
+    "message": "☕ Apoie ou peça recurso novo, ajuste ou app novo no Ko-fi ↗"
+  },
+  "ig_start_title": {
+    "message": "Analisar os posts mais populares de @$1"
+  },
+  "ig_start_desc": {
+    "message": "Escolha quantos posts recentes analisar, ou escolha um período ali em cima para buscar todos daquele ano."
+  },
+  "ig_n_posts": {
+    "message": "$1 posts"
+  },
+  "ig_opt_custom": {
+    "message": "Personalizado…"
+  },
+  "ig_opt_all": {
+    "message": "Todos os posts"
+  },
+  "ig_start_custom_label": {
+    "message": "Posts a analisar:"
+  },
+  "ig_start_custom_ph": {
+    "message": "ex.: 350"
+  },
+  "ig_start_cta": {
+    "message": "🔥 Iniciar análise"
+  },
+  "ig_start_note": {
+    "message": "100% local e grátis. \"Todos os posts\" faz uma pausa de ~1,5 s a cada 12 posts para evitar o limite do Instagram. Você pode clicar em Parar a qualquer momento."
+  },
+  "ig_none_title": {
+    "message": "Nenhum post encontrado"
+  },
+  "ig_none_desc": {
+    "message": "Tente outra palavra ou volte o filtro de tipo de mídia para \"Todos\"."
+  },
+  "ig_clear_filters": {
+    "message": "Limpar filtros"
+  },
+  "ig_card_open_post": {
+    "message": "Abrir o post no Instagram"
+  },
+  "ig_card_alt": {
+    "message": "Post nº $1"
+  },
+  "ig_likes_hidden": {
+    "message": "Oculto"
+  },
+  "ig_eng_title": {
+    "message": "Pontuação de engajamento = Curtidas + (Comentários × 3). Não conta views, para fotos e vídeos competirem de forma justa."
+  },
+  "ig_card_no_caption": {
+    "message": "Sem legenda"
+  },
+  "ig_card_copy": {
+    "message": "📋 Copiar legenda"
+  },
+  "ig_card_copied": {
+    "message": "✓ Copiado!"
+  },
+  "ig_card_open": {
     "message": "Abrir ↗"
   },
-  "ai_tab_current": {
-    "message": "Chat atual"
+  "ig_show_more": {
+    "message": "Mostrar mais $1 ($2 de $3 exibidos)"
   },
-  "ai_tab_all": {
-    "message": "☰ Todos os chats (lote)"
+  "ig_status_starting": {
+    "message": "Iniciando a análise de @$1 ($2)…"
   },
-  "ai_tab_all_tip": {
-    "message": "Busque, filtre por projeto, escolha os N últimos e exporte vários chats de uma vez"
+  "ig_status_resuming": {
+    "message": "Retomando de $1 até $2 posts de @$3…"
   },
-  "ai_untitled_chat": {
-    "message": "Chat sem título"
+  "ig_status_reused": {
+    "message": "Mostrando os $1 posts já carregados (sem reescanear)."
   },
-  "ai_untitled_project_chat": {
-    "message": "Chat de projeto sem título"
+  "ig_status_all_already": {
+    "message": "Todos os $1 posts disponíveis neste perfil já estão carregados."
   },
-  "ai_untitled_claude_chat": {
-    "message": "Chat do Claude sem título"
+  "ig_loading_title": {
+    "message": "Analisando @$1…"
   },
-  "ai_sidebar": {
-    "message": "Barra lateral"
+  "ig_loading_desc": {
+    "message": "Buscando os posts direto do Instagram, no seu navegador."
+  },
+  "ig_status_scanning_all": {
+    "message": "Analisando todos os posts… $1 carregados (clique em Parar quando quiser)"
+  },
+  "ig_status_scanning": {
+    "message": "Analisando… $1 / $2 posts carregados"
+  },
+  "ig_status_none": {
+    "message": "Nenhum post encontrado. O perfil pode não ter posts ou ser privado."
+  },
+  "ig_status_hidden_note": {
+    "message": " · Alguns posts têm as curtidas ocultas pelo dono"
+  },
+  "ig_status_stopped_note": {
+    "message": " (interrompido antes do fim)"
+  },
+  "ig_status_done": {
+    "message": "Pronto: $1 posts analisados$2"
+  },
+  "ig_status_kept": {
+    "message": " — mostrando os $1 posts já carregados."
+  },
+  "ig_status_stopping": {
+    "message": "Parando… mantendo os $1 posts já carregados."
+  },
+  "ig_status_ready_n": {
+    "message": "Pronto: $1 posts carregados de @$2."
+  },
+  "ig_status_ready": {
+    "message": "Pronto para analisar. Nada é enviado a servidores externos."
+  },
+  "ig_panel_aria": {
+    "message": "Top Posts de @$1"
+  },
+  "ig_limit_title": {
+    "message": "Número máximo de posts a analisar"
+  },
+  "ig_custom_ph": {
+    "message": "Posts"
+  },
+  "ig_custom_title": {
+    "message": "Digite quantos posts quiser analisar"
+  },
+  "ig_close_title": {
+    "message": "Fechar (Esc)"
+  },
+  "ig_close_aria": {
+    "message": "Fechar o painel"
+  },
+  "ig_sort_title": {
+    "message": "Ordenar posts (Melhor engajamento = Curtidas + Comentários × 3, sem contar views, para fotos e vídeos competirem de forma justa)"
+  },
+  "ig_sort_likes": {
+    "message": "Ordem: mais curtidas"
+  },
+  "ig_sort_engagement": {
+    "message": "Ordem: melhor engajamento (Curtidas + Comentários×3)"
+  },
+  "ig_sort_comments": {
+    "message": "Ordem: mais comentários"
+  },
+  "ig_sort_views": {
+    "message": "Ordem: mais views"
+  },
+  "ig_sort_date_desc": {
+    "message": "Ordem: mais recentes primeiro"
+  },
+  "ig_sort_date_asc": {
+    "message": "Ordem: mais antigos primeiro"
+  },
+  "ig_types_aria": {
+    "message": "Filtrar por tipo de mídia (combinável)"
+  },
+  "ig_types_title": {
+    "message": "Clique em um ou mais tipos para combinar filtros (ex.: Fotos + Carrosséis)"
+  },
+  "ig_search_ph": {
+    "message": "Buscar em legendas ou #hashtags…"
+  },
+  "ig_search_clear": {
+    "message": "Limpar busca"
+  },
+  "ig_export_btn": {
+    "message": "⬇ Exportar ▾"
+  },
+  "ig_export_title": {
+    "message": "Escolha quantos posts e o tipo de arquivo"
+  },
+  "ig_export_include": {
+    "message": "Quantos posts"
+  },
+  "ig_scope_top_btn": {
+    "message": "Top $1"
+  },
+  "ig_export_custom_label": {
+    "message": "Ou um Top personalizado:"
+  },
+  "ig_export_custom_ph": {
+    "message": "ex.: 15"
+  },
+  "ig_export_custom_title": {
+    "message": "Digite qualquer número (ex.: 3, 15, 75) para exportar essa quantidade de posts do topo"
+  },
+  "ig_export_custom_unit": {
+    "message": "posts"
+  },
+  "ig_menu_csv": {
+    "message": "📊 Planilha (CSV)"
+  },
+  "ig_menu_csv_hint": {
+    "message": "Excel e Google Planilhas: números, legenda e links das imagens"
+  },
+  "ig_menu_json": {
+    "message": "🧾 JSON"
+  },
+  "ig_menu_json_hint": {
+    "message": "Para programas e backup: tudo, com links das imagens"
+  },
+  "ig_menu_txt": {
+    "message": "📄 Só legendas (TXT)"
+  },
+  "ig_menu_txt_hint": {
+    "message": "Arquivo de texto simples, sem imagens"
+  },
+  "ig_menu_copy": {
+    "message": "📋 Copiar legendas"
+  },
+  "ig_menu_copy_hint": {
+    "message": "O mesmo texto do TXT, sem baixar: é só colar"
+  },
+  "ig_status_backoff": {
+    "message": "O Instagram pediu para desacelerar. Nova tentativa em $1 s (tentativa $2 de $3)… clique em Parar para cancelar."
+  },
+  "ig_date_range": {
+    "message": "Período"
+  },
+  "ig_date_from": {
+    "message": "De"
+  },
+  "ig_date_to": {
+    "message": "Até"
+  },
+  "ig_confirm_close_scan": {
+    "message": "Uma análise ainda está em andamento. Fechar o painel e interromper?"
+  },
+  "ig_toolbar_no_profile": {
+    "message": "Abra antes a página de um perfil do Instagram (instagram.com/usuario)."
+  },
+  "ig_show_button": {
+    "message": "Mostrar botão na página"
+  },
+  "ig_show_button_title": {
+    "message": "Desligado, a extensão abre só pelo ícone na barra do navegador."
+  },
+  "ig_opt_period": {
+    "message": "Todo o período"
+  },
+  "ig_btn_period_rest": {
+    "message": "Buscar o resto do período"
+  },
+  "ig_period_any": {
+    "message": "Qualquer data"
+  },
+  "ig_period_days": {
+    "message": "Últimos $1 dias"
+  },
+  "ig_period_custom": {
+    "message": "Escolher datas…"
+  },
+  "ig_period_wait_title": {
+    "message": "Voltando no tempo até esse período…"
+  },
+  "ig_period_wait_text": {
+    "message": "O Instagram entrega do mais novo para o mais antigo, 12 posts por vez. Os posts do período aparecem aqui assim que chegarem."
+  },
+  "ig_status_scanning_period": {
+    "message": "Buscando todo o período… $1 posts encontrados, já em $2"
+  },
+  "ig_status_done_period": {
+    "message": "Pronto: $1 posts no período$2"
+  },
+  "ig_menu_md": {
+    "message": "📝 Markdown"
+  },
+  "ig_menu_md_hint": {
+    "message": "Notion, Obsidian ou IA: números, legenda e as imagens no texto"
+  },
+  "ig_menu_zip": {
+    "message": "🖼️ Imagens (ZIP)"
+  },
+  "ig_menu_zip_hint": {
+    "message": "Os arquivos das fotos e as capas dos vídeos"
+  },
+  "ig_md_links_note": {
+    "message": "Os links das imagens são do Instagram e param de funcionar depois de alguns dias. Para guardar as fotos, baixe também o ZIP."
+  },
+  "ig_zip_done": {
+    "message": "Pronto! $1 imagens no ZIP, na sua pasta de downloads."
+  },
+  "ig_zip_partial": {
+    "message": "$1 de $2 imagens baixadas. As outras falharam; tente de novo."
+  },
+  "ig_kit_note": {
+    "message": "Quer as 5 extensões em uma só? Conheça o kit SaudaLabs ↗"
+  },
+  "x_manifestDescription": {
+    "message": "Busque e exporte seus itens salvos do X (Twitter) ou os posts de qualquer perfil em CSV, JSON, Markdown e imagens. 100% local."
+  },
+  "x_name": {
+    "message": "Bookmarks Search & Export for X"
+  },
+  "x_popupSub": {
+    "message": "100% local e aberto · Nenhum dado coletado"
+  },
+  "x_popupIntro": {
+    "message": "Pesquise e exporte seus itens salvos, ou os posts de qualquer perfil que você consegue ver:"
+  },
+  "x_popupItem1": {
+    "message": "**Itens salvos:** abra a página abaixo e clique em **Exportar**"
+  },
+  "x_popupItem2": {
+    "message": "**Posts de alguém:** digite o @ abaixo ou abra o perfil"
+  },
+  "x_popupItem3": {
+    "message": "Salva em CSV, JSON, Markdown ou imagens (.zip) no seu computador"
+  },
+  "x_popupOpen": {
+    "message": "Abrir Itens salvos / Histórico do X ↗"
+  },
+  "x_popupKofi": {
+    "message": "☕ Apoie ou peça recurso novo, ajuste ou app novo ↗"
+  },
+  "x_popupIndie": {
+    "message": "☕ SaudaLabs · Indie"
+  },
+  "x_kofiSupportMini": {
+    "message": "☕ Apoie ou peça recurso novo, ajuste ou app novo no Ko-fi ↗"
+  },
+  "x_statusHint": {
+    "message": "O X rola sozinho enquanto a extensão coleta. Os posts da tela já entram na lista."
+  },
+  "x_statusLoaded": {
+    "message": "$1 posts coletados antes foram carregados."
+  },
+  "x_statusCapturedOne": {
+    "message": "$1 post novo capturado ($2 no total, salvos localmente)."
+  },
+  "x_statusCapturedMany": {
+    "message": "$1 posts novos capturados ($2 no total, salvos localmente)."
+  },
+  "x_statusCleared": {
+    "message": "Lista limpa."
+  },
+  "x_statusStopped": {
+    "message": "Parou. $1 posts guardados."
+  },
+  "x_statusLeftPage": {
+    "message": "Parou porque a página mudou. $1 posts guardados."
+  },
+  "x_statusDone": {
+    "message": "Pronto! Coletou os últimos $1 ($2 guardados no total)."
+  },
+  "x_statusNoneFound": {
+    "message": "Nenhum post encontrado nesta página. Confira se a lista está aberta e visível e tente de novo."
+  },
+  "x_statusFinished": {
+    "message": "Chegou ao fim do que o X mostrou: $1 posts."
+  },
+  "x_cacheFull": {
+    "message": "Não deu para guardar esta lista no navegador, então exporte agora."
+  },
+  "x_showing": {
+    "message": " · Mostrando $1 de $2"
+  },
+  "x_bookmarkOne": {
+    "message": "item salvo"
+  },
+  "x_bookmarkMany": {
+    "message": "itens salvos"
+  },
+  "x_openTitle": {
+    "message": "Abrir o Bookmarks Search & Export"
+  },
+  "x_exportBookmarks": {
+    "message": "Exportar itens salvos"
+  },
+  "x_collapseTitle": {
+    "message": "Reduzir o botão"
+  },
+  "x_kofiTitle": {
+    "message": "☕ 100% grátis, aberto e privado, feito por um criador independente (SaudaLabs)"
+  },
+  "x_kofiText": {
+    "message": "Economizou tempo ou quer um recurso novo, ajuste ou app novo? Diga oi ou apoie o desenvolvimento no Ko-fi."
+  },
+  "x_kofiSupport": {
+    "message": "☕ Apoie ou peça recurso novo, ajuste ou app novo ↗"
+  },
+  "x_kofiDismiss": {
+    "message": "Dispensar o cartão de apoio"
+  },
+  "x_localNote": {
+    "message": "100% local no seu navegador · Nenhum dado coletado"
+  },
+  "x_emptyNone": {
+    "message": "Nenhum item salvo na lista ainda. Clique em \"Coletar tudo\" para começar."
+  },
+  "x_emptyNoMatch": {
+    "message": "Nada corresponde à busca ou ao filtro."
+  },
+  "x_noText": {
+    "message": "(Sem texto — post de mídia ou link)"
+  },
+  "x_copyText": {
+    "message": "Copiar texto"
+  },
+  "x_copyLink": {
+    "message": "Copiar link"
+  },
+  "x_copied": {
+    "message": "Copiado!"
+  },
+  "x_failed": {
+    "message": "Falhou"
+  },
+  "x_open": {
+    "message": "Abrir ↗"
+  },
+  "x_showMore": {
+    "message": "Mostrar mais (faltam $1)"
+  },
+  "x_liveCollecting": {
+    "message": "Coletando posts..."
+  },
+  "x_liveStop": {
+    "message": "Parar e ver resultados"
+  },
+  "x_liveLatest": {
+    "message": "Coletando os últimos $1… $2 / $1 posts"
+  },
+  "x_liveAll": {
+    "message": "Rolando o X… $1 posts até agora"
+  },
+  "x_subtitle": {
+    "message": "100% local no seu navegador · Funciona nos seus itens salvos e em qualquer perfil"
+  },
+  "x_close": {
+    "message": "Fechar (Esc)"
+  },
+  "x_searchPlaceholder": {
+    "message": "Pesquise por texto, @usuário, hashtag ou link..."
+  },
+  "x_filterAll": {
+    "message": "Todos"
+  },
+  "x_filterPhotos": {
+    "message": "Fotos"
+  },
+  "x_filterVideos": {
+    "message": "Vídeos"
+  },
+  "x_filterLinks": {
+    "message": "Links"
+  },
+  "x_filterText": {
+    "message": "Texto"
+  },
+  "x_mediaPhoto": {
+    "message": "Foto"
+  },
+  "x_mediaVideo": {
+    "message": "Vídeo"
+  },
+  "x_mediaLink": {
+    "message": "Link"
+  },
+  "x_mediaText": {
+    "message": "Texto"
+  },
+  "x_sortOrder": {
+    "message": "Ordem: como no X"
+  },
+  "x_sortNewest": {
+    "message": "Ordem: post mais novo"
+  },
+  "x_sortOldest": {
+    "message": "Ordem: post mais antigo"
+  },
+  "x_sortLikes": {
+    "message": "Ordem: mais curtidas"
+  },
+  "x_sortReposts": {
+    "message": "Ordem: mais reposts"
+  },
+  "x_sortViews": {
+    "message": "Ordem: mais visualizações"
+  },
+  "x_collectAll": {
+    "message": "Coletar tudo"
+  },
+  "x_collectLatest": {
+    "message": "Coletar os últimos $1"
+  },
+  "x_saved": {
+    "message": "Salvo"
+  },
+  "x_clear": {
+    "message": "Limpar"
+  },
+  "x_clearTitle": {
+    "message": "Apagar esta lista do navegador (sua conta do X não muda)"
+  },
+  "x_export": {
+    "message": "Exportar"
+  },
+  "x_headerBtnTitle": {
+    "message": "Pesquise, filtre e exporte seus itens salvos do X (CSV / JSON / Markdown)"
+  },
+  "x_openFirst": {
+    "message": "Abra seus itens salvos ou o perfil de alguém no X e clique neste ícone de novo."
+  },
+  "x_speedTitle": {
+    "message": "Velocidade da rolagem automática: Rápido detecta o carregamento adaptativamente; Turbo reduz ao mínimo as pausas."
+  },
+  "x_speedNormal": {
+    "message": "Velocidade: Normal"
+  },
+  "x_speedFast": {
+    "message": "Velocidade: Rápido"
+  },
+  "x_speedTurbo": {
+    "message": "Velocidade: Turbo"
+  },
+  "x_imagesZip": {
+    "message": "Baixar $1 fotos (.zip)"
+  },
+  "x_imagesDownloading": {
+    "message": "Baixando $1 de $2… (clique para parar)"
+  },
+  "x_imagesDone": {
+    "message": "Pronto! $1 arquivos no ZIP, na sua pasta de downloads."
+  },
+  "x_imagesDonePartial": {
+    "message": "$1 de $2 arquivos baixados. $3 falharam: veja failed.txt no ZIP."
+  },
+  "x_imagesNone": {
+    "message": "Nenhuma foto ou vídeo na lista atual."
+  },
+  "x_imagesCancelled": {
+    "message": "Download parado. $1 de $2 arquivos baixados."
+  },
+  "x_popupHandle": {
+    "message": "Perfil, ex.: @nasa"
+  },
+  "x_popupGo": {
+    "message": "Baixar posts"
+  },
+  "x_popupReload": {
+    "message": "Recarregue esta aba do X (F5) e clique no ícone de novo."
+  },
+  "x_popupBadHandle": {
+    "message": "Use só o @nome, com letras, números e _."
+  },
+  "x_statusHintProfile": {
+    "message": "O X rola sozinho enquanto a extensão coleta. Os posts da tela já entram na lista."
+  },
+  "x_statusCaughtUp": {
+    "message": "Em dia! $1 posts novos ($2 no total)."
+  },
+  "x_statusXFailed": {
+    "message": "O X parou de responder (em geral é um limite temporário). $1 posts guardados. Espere alguns minutos e colete de novo."
+  },
+  "x_postOne": {
+    "message": "post"
+  },
+  "x_postMany": {
+    "message": "posts"
+  },
+  "x_exportProfile": {
+    "message": "Exportar posts de @$1"
+  },
+  "x_titleProfile": {
+    "message": "Posts de @$1"
+  },
+  "x_emptyProfile": {
+    "message": "Nenhum post de @$1 na lista ainda. Escolha quantos quer e clique em Coletar."
+  },
+  "x_liveRetry": {
+    "message": "O X pediu para esperar. Tentando de novo ($1 de 5)…"
+  },
+  "x_sortLabel": {
+    "message": "Ordenar por"
+  },
+  "x_clearSure": {
+    "message": "Certeza? Clique de novo"
+  },
+  "x_reposts": {
+    "message": "Incluir reposts"
+  },
+  "x_repostsTitle": {
+    "message": "Coletar também o que esta pessoa repostou de outras"
+  },
+  "x_older": {
+    "message": "Posts mais antigos →"
+  },
+  "x_olderTitle": {
+    "message": "Abre a busca do X a partir do post mais antigo que você tem, para coletar mais para trás. Eles entram nesta mesma lista."
+  },
+  "x_quantity": {
+    "message": "Quantos posts coletar"
+  },
+  "x_qNew": {
+    "message": "Só o que é novo desde a última vez"
+  },
+  "x_qLatest": {
+    "message": "Últimos $1 posts"
+  },
+  "x_qAll": {
+    "message": "Tudo que o X mostrar"
+  },
+  "x_qCustom": {
+    "message": "Outro número…"
+  },
+  "x_collectNew": {
+    "message": "Buscar posts novos"
+  },
+  "x_options": {
+    "message": "Opções ▾"
+  },
+  "x_exportLabel": {
+    "message": "Exportar $1 $2:"
+  },
+  "x_exportNote": {
+    "message": "CSV, Markdown e JSON levam texto e links. As fotos e os vídeos em arquivo vêm no ZIP."
+  },
+  "x_showButton": {
+    "message": "Mostrar botão na página"
+  },
+  "x_showButtonTitle": {
+    "message": "Desligado, a extensão abre só pelo ícone na barra do navegador."
+  },
+  "x_mediaZip": {
+    "message": "Baixar fotos ($1) e vídeos ($2)"
+  },
+  "x_kitNote": {
+    "message": "Quer as 5 extensões em uma só? Conheça o kit SaudaLabs ↗"
+  },
+  "yt_manifestDescription": {
+    "message": "Pesquise, copie e exporte transcrições do YouTube em TXT, Markdown, SRT ou VTT, com ou sem marcas de tempo. 100% local."
   },
   "yt_name": {
     "message": "YouTube Transcript Exporter"
+  },
+  "yt_popupSub": {
+    "message": "100% local · Nenhum dado coletado"
+  },
+  "yt_popupIntro": {
+    "message": "Abra qualquer vídeo do YouTube para pesquisar, copiar e baixar a transcrição:"
+  },
+  "yt_popupItem1": {
+    "message": "Clique em **Transcrição** abaixo do vídeo (ao lado de Gostei / Compartilhar)"
+  },
+  "yt_popupItem2": {
+    "message": "Ou clique no ícone **CC+** na barra do player do vídeo"
+  },
+  "yt_popupItem3": {
+    "message": "Ou clique neste ícone da barra enquanto assiste a um vídeo"
+  },
+  "yt_popupOpen": {
+    "message": "Abrir o YouTube ↗"
+  },
+  "yt_popupKofi": {
+    "message": "☕ Apoie ou peça recurso novo, ajuste ou app novo ↗"
+  },
+  "yt_popupIndie": {
+    "message": "☕ SaudaLabs · Indie"
   },
   "yt_unknownTrack": {
     "message": "Desconhecido"
@@ -658,7 +1468,7 @@
     "message": "uma linha por legenda, sem marcas de tempo"
   },
   "yt_helpCopyTitle": {
-    "message": "Copiar limpo para a área de transferência — $1"
+    "message": "Copiar só a fala — $1"
   },
   "yt_helpCopyBody": {
     "message": "Copia $1 $2 direto para a área de transferência, pronto para colar no Docs, no Notion ou em chats de IA. Nenhum arquivo é baixado."
@@ -688,7 +1498,7 @@
     "message": "Pronto para exportar $1"
   },
   "yt_helpDefaultBody": {
-    "message": "Passe o mouse sobre qualquer opção ou botão acima para ver o que ele faz. A lista abaixo mostra exatamente o que será copiado ou salvo em TXT."
+    "message": "TXT é só o texto. Markdown traz título, link do vídeo e tempos clicáveis, bom para Notion e Obsidian. SRT e VTT são legendas para editores e players de vídeo."
   },
   "yt_openTitle": {
     "message": "Abrir o YouTube Transcript Exporter"
@@ -700,10 +1510,10 @@
     "message": "Pesquise, copie e exporte a transcrição deste vídeo"
   },
   "yt_collapseTitle": {
-    "message": "Recolher o botão para a borda da tela"
+    "message": "Reduzir o botão"
   },
   "yt_collapseLabel": {
-    "message": "Recolher botão"
+    "message": "Reduzir o botão"
   },
   "yt_kofiTitle": {
     "message": "☕ 100% grátis, aberto e privado, feito por um criador independente (SaudaLabs)"
@@ -802,22 +1612,13 @@
     "message": "Pronto"
   },
   "yt_copyClean": {
-    "message": "Copiar limpo"
+    "message": "Só a fala"
   },
   "yt_copied": {
     "message": "Copiado!"
   },
   "yt_copyFailed": {
     "message": "Falha ao copiar"
-  },
-  "yt_downloadTxt": {
-    "message": "Baixar TXT"
-  },
-  "yt_downloadMd": {
-    "message": "Baixar MD"
-  },
-  "yt_downloadSrt": {
-    "message": "Baixar SRT"
   },
   "yt_savedTxt": {
     "message": "TXT salvo"
@@ -834,642 +1635,6 @@
   "yt_openFirst": {
     "message": "Abra primeiro um vídeo do YouTube (/watch ou /shorts) e depois clique neste ícone ou no botão \"Transcrição\" abaixo do vídeo."
   },
-  "x_name": {
-    "message": "Bookmarks Search & Export for X"
-  },
-  "x_kofiSupportMini": {
-    "message": "☕ Apoie ou peça recurso novo, ajuste ou app novo no Ko-fi ↗"
-  },
-  "x_statusHint": {
-    "message": "Clique em \"Rolar e coletar\" para capturar todos os seus itens salvos aqui no navegador."
-  },
-  "x_statusLoaded": {
-    "message": "$1 posts salvos carregados do cache local."
-  },
-  "x_statusCapturedOne": {
-    "message": "$1 post novo capturado ($2 no total, salvos localmente)."
-  },
-  "x_statusCapturedMany": {
-    "message": "$1 posts novos capturados ($2 no total, salvos localmente)."
-  },
-  "x_statusAllCaptured": {
-    "message": "Todos os posts visíveis já foram capturados ($1 no total)."
-  },
-  "x_statusCleared": {
-    "message": "Cache local limpo."
-  },
-  "x_statusStopped": {
-    "message": "Parou em $1 itens salvos (guardados localmente)."
-  },
-  "x_statusLeftPage": {
-    "message": "Parou: você saiu da página de itens salvos. $1 itens mantidos (guardados localmente)."
-  },
-  "x_statusDone": {
-    "message": "Pronto! Coletou até $1 itens salvos ($2 guardados localmente)."
-  },
-  "x_statusFinished": {
-    "message": "Concluído! $1 itens salvos coletados e guardados localmente."
-  },
-  "x_cacheFull": {
-    "message": "O cache local está cheio ou indisponível, então exporte agora para não perder nada."
-  },
-  "x_showing": {
-    "message": " · Mostrando $1 de $2"
-  },
-  "x_bookmarkOne": {
-    "message": "item salvo"
-  },
-  "x_bookmarkMany": {
-    "message": "itens salvos"
-  },
-  "x_helpCsvTitle": {
-    "message": "Planilha (.csv) — $1 $2"
-  },
-  "x_helpCsvBody": {
-    "message": "Abre direto no Excel ou no Google Planilhas. Inclui $1 $2 encontrados, com as colunas: ordem, data, autor, @usuário, tipo de mídia, curtidas, reposts, respostas, visualizações, texto completo, links expandidos e URL direta do post."
-  },
-  "x_helpJsonTitle": {
-    "message": "JSON estruturado (.json) — $1 $2"
-  },
-  "x_helpJsonBody": {
-    "message": "Ideal para backups completos, scripts ou importação em outras ferramentas. Salva todos os campos (autor, data, métricas, texto completo, miniaturas, links e URL direta) de $1 $2 encontrados."
-  },
-  "x_helpMdTitle": {
-    "message": "Markdown (.md) — $1 $2"
-  },
-  "x_helpMdBody": {
-    "message": "Pronto para Obsidian ou Notion. Formata cada um dos $1 $2 encontrados com título do autor, data, texto completo do post, estatísticas de engajamento e links clicáveis."
-  },
-  "x_helpTargetLatest": {
-    "message": "os $1 itens salvos mais recentes"
-  },
-  "x_helpTargetAll": {
-    "message": "todos os seus itens salvos"
-  },
-  "x_helpCollectTitleLatest": {
-    "message": "Rolar e coletar (últimos $1)"
-  },
-  "x_helpCollectTitleAll": {
-    "message": "Rolar e coletar (todos)"
-  },
-  "x_helpCollectBody": {
-    "message": "Minimiza esta janela numa barra fina na parte de baixo, rola o X sozinho para capturar $1 e reabre quando terminar. Deixe \"Máx.\" vazio para coletar tudo."
-  },
-  "x_helpVisibleTitle": {
-    "message": "Capturar posts visíveis"
-  },
-  "x_helpVisibleBody": {
-    "message": "Captura na hora todos os posts que já estão na página, sem rolar. Útil se você já rolou a página na mão."
-  },
-  "x_helpReadyTitle": {
-    "message": "Pronto para exportar $1 $2 encontrados"
-  },
-  "x_helpStartTitle": {
-    "message": "Colete seus itens salvos para começar a pesquisar e exportar"
-  },
-  "x_helpDefaultBody": {
-    "message": "Passe o mouse sobre Rolar e coletar, CSV, JSON ou Markdown acima para ver o que cada opção faz e quais campos entram."
-  },
-  "x_openTitle": {
-    "message": "Abrir o Bookmarks Search & Export"
-  },
-  "x_exportBookmarks": {
-    "message": "Exportar itens salvos"
-  },
-  "x_collapseTitle": {
-    "message": "Recolher o botão para a borda da tela"
-  },
-  "x_kofiTitle": {
-    "message": "☕ 100% grátis, aberto e privado, feito por um criador independente (SaudaLabs)"
-  },
-  "x_kofiText": {
-    "message": "Economizou tempo ou quer um recurso novo, ajuste ou app novo? Diga oi ou apoie o desenvolvimento no Ko-fi."
-  },
-  "x_kofiSupport": {
-    "message": "☕ Apoie ou peça recurso novo, ajuste ou app novo ↗"
-  },
-  "x_kofiDismiss": {
-    "message": "Dispensar o cartão de apoio"
-  },
-  "x_localNote": {
-    "message": "100% local no seu navegador · Nenhum dado coletado"
-  },
-  "x_emptyNone": {
-    "message": "Nenhum item salvo capturado ainda. Clique em \"Rolar e coletar tudo\" para reunir toda a sua lista automaticamente, ou role a página manualmente."
-  },
-  "x_emptyNoMatch": {
-    "message": "Nenhum item salvo corresponde à busca ou ao filtro atual."
-  },
-  "x_noText": {
-    "message": "(Sem texto — post de mídia ou link)"
-  },
-  "x_copyText": {
-    "message": "Copiar texto"
-  },
-  "x_copyLink": {
-    "message": "Copiar link"
-  },
-  "x_copied": {
-    "message": "Copiado!"
-  },
-  "x_failed": {
-    "message": "Falhou"
-  },
-  "x_open": {
-    "message": "Abrir ↗"
-  },
-  "x_showMore": {
-    "message": "Mostrar mais (faltam $1)"
-  },
-  "x_liveCollecting": {
-    "message": "Coletando itens salvos..."
-  },
-  "x_liveStop": {
-    "message": "Parar e ver resultados"
-  },
-  "x_liveLatest": {
-    "message": "Coletando os últimos $1… $2 / $1 posts"
-  },
-  "x_liveAll": {
-    "message": "Rolando o X… $1 posts salvos coletados"
-  },
-  "x_subtitle": {
-    "message": "100% local no seu navegador · Funciona em x.com/i/history e /i/bookmarks"
-  },
-  "x_close": {
-    "message": "Fechar (Esc)"
-  },
-  "x_searchPlaceholder": {
-    "message": "Pesquise por texto, @usuário, hashtag ou link..."
-  },
-  "x_filterAll": {
-    "message": "Todos"
-  },
-  "x_filterPhotos": {
-    "message": "Fotos"
-  },
-  "x_filterVideos": {
-    "message": "Vídeos"
-  },
-  "x_filterLinks": {
-    "message": "Links"
-  },
-  "x_filterText": {
-    "message": "Texto"
-  },
-  "x_mediaPhoto": {
-    "message": "Foto"
-  },
-  "x_mediaVideo": {
-    "message": "Vídeo"
-  },
-  "x_mediaLink": {
-    "message": "Link"
-  },
-  "x_mediaText": {
-    "message": "Texto"
-  },
-  "x_sortOrder": {
-    "message": "Ordem: salvos"
-  },
-  "x_sortNewest": {
-    "message": "Ordem: post mais novo"
-  },
-  "x_sortOldest": {
-    "message": "Ordem: post mais antigo"
-  },
-  "x_sortLikes": {
-    "message": "Ordem: mais curtidas"
-  },
-  "x_sortReposts": {
-    "message": "Ordem: mais reposts"
-  },
-  "x_sortViews": {
-    "message": "Ordem: mais visualizações"
-  },
-  "x_limitTitle": {
-    "message": "Opcional: digite quantos itens salvos recentes coletar (ex.: 50). Deixe em branco para coletar todos."
-  },
-  "x_limitLabel": {
-    "message": "Máx.:"
-  },
-  "x_limitPlaceholder": {
-    "message": "Todos"
-  },
-  "x_collectAll": {
-    "message": "Rolar e coletar tudo"
-  },
-  "x_collectLatest": {
-    "message": "Rolar e coletar os últimos $1"
-  },
-  "x_captureVisible": {
-    "message": "Capturar visíveis"
-  },
-  "x_saved": {
-    "message": "Salvo"
-  },
-  "x_clear": {
-    "message": "Limpar"
-  },
-  "x_clearTitle": {
-    "message": "Limpar o cache local de itens salvos"
-  },
-  "x_export": {
-    "message": "Exportar"
-  },
-  "x_headerBtnTitle": {
-    "message": "Pesquise, filtre e exporte seus itens salvos do X (CSV / JSON / Markdown)"
-  },
-  "x_openFirst": {
-    "message": "Abra x.com/i/bookmarks (ou x.com/i/history) pelo botão abaixo e depois clique em Exportar ou neste ícone da barra."
-  },
-  "ig_err_rate_limit": {
-    "message": "O Instagram limitou as requisições. Espere alguns minutos e tente de novo."
-  },
-  "ig_err_http": {
-    "message": "O Instagram retornou o erro $1. Confira se você está logado e se o perfil está acessível."
-  },
-  "ig_err_api": {
-    "message": "Erro do Instagram: $1"
-  },
-  "ig_err_unexpected": {
-    "message": "Resposta inesperada do Instagram. Este perfil pode ser privado ou exigir login."
-  },
-  "ig_err_fetch_failed": {
-    "message": "Não foi possível buscar os posts."
-  },
-  "ig_brand": {
-    "message": "🔥 Top Posts"
-  },
-  "ig_launcher_show": {
-    "message": "Mostrar o botão Top Posts"
-  },
-  "ig_launcher_open_title": {
-    "message": "Analisar os posts mais populares de @$1"
-  },
-  "ig_launcher_hide_title": {
-    "message": "Esconder botão (vai para a borda direita)"
-  },
-  "ig_launcher_hide_aria": {
-    "message": "Esconder o botão Top Posts"
-  },
-  "ig_type_photo": {
-    "message": "Foto"
-  },
-  "ig_type_video": {
-    "message": "Vídeo"
-  },
-  "ig_type_carousel": {
-    "message": "Carrossel"
-  },
-  "ig_pill_all": {
-    "message": "Todos"
-  },
-  "ig_pill_photos": {
-    "message": "Fotos"
-  },
-  "ig_pill_videos": {
-    "message": "Vídeos"
-  },
-  "ig_pill_carousels": {
-    "message": "Carrosséis"
-  },
-  "ig_scope_all_one": {
-    "message": "o post correspondente"
-  },
-  "ig_scope_all_many": {
-    "message": "todos os $1 posts correspondentes"
-  },
-  "ig_scope_top_one": {
-    "message": "o Top $1 de posts correspondentes"
-  },
-  "ig_scope_top_many": {
-    "message": "o Top $1 de posts correspondentes"
-  },
-  "ig_help_csv_title": {
-    "message": "Planilha (.csv) — $1"
-  },
-  "ig_help_csv_body": {
-    "message": "Abre direto no Excel ou no Google Planilhas. Inclui $1 com a ordem, os filtros de tipo e a busca atuais. Colunas (em inglês): Rank, Post URL, Type, Date, Likes, Comments, Views, Engagement Score e Caption completa."
-  },
-  "ig_help_json_title": {
-    "message": "Dados estruturados (.json) — $1"
-  },
-  "ig_help_json_body": {
-    "message": "Ideal para backups, scripts ou importar em outras ferramentas. Inclui os dados da análise (usuário, ordem, filtros ativos, termo buscado) mais $1 com todas as métricas, o link direto do Instagram e a legenda completa."
-  },
-  "ig_help_txt_title": {
-    "message": "Legendas em texto simples (.txt) — $1"
-  },
-  "ig_help_txt_body": {
-    "message": "Baixa só o texto (sem imagens) de $1. Cada post traz posição, curtidas/comentários/views, data, link direto do Instagram e legenda completa, separados por uma linha tracejada (----)."
-  },
-  "ig_help_copy_title": {
-    "message": "Copiar para a área de transferência (sem arquivo) — $1"
-  },
-  "ig_help_copy_body": {
-    "message": "Copia $1 direto para a área de transferência, para você colar no Docs, no Notion ou em ferramentas de IA. Inclui posição, métricas, link direto do Instagram e legenda completa, separados por uma linha tracejada (----)."
-  },
-  "ig_help_default_title": {
-    "message": "Pronto para exportar $1"
-  },
-  "ig_help_default_body": {
-    "message": "Passe o mouse sobre uma opção acima para ver que tipo de arquivo é, quais colunas ou links entram e como os posts são separados."
-  },
-  "ig_export_badge_all": {
-    "message": "Todos os $1 correspondentes"
-  },
-  "ig_export_badge_top": {
-    "message": "Top $1 de $2"
-  },
-  "ig_txt_likes": {
-    "message": "Curtidas: $1"
-  },
-  "ig_txt_likes_hidden": {
-    "message": "Curtidas: ocultas"
-  },
-  "ig_txt_comments": {
-    "message": "Comentários: $1"
-  },
-  "ig_txt_views": {
-    "message": "Views: $1"
-  },
-  "ig_txt_no_caption": {
-    "message": "(sem legenda)"
-  },
-  "ig_copied_n": {
-    "message": "✓ $1 copiados"
-  },
-  "ig_copy_failed": {
-    "message": "Falha ao copiar"
-  },
-  "ig_btn_scanning": {
-    "message": "Analisando…"
-  },
-  "ig_btn_rescan": {
-    "message": "Reanalisar"
-  },
-  "ig_btn_start": {
-    "message": "Iniciar análise"
-  },
-  "ig_btn_stop": {
-    "message": "Parar"
-  },
-  "ig_copyall_title": {
-    "message": "Copia todos os $1 posts exibidos agora (posição, números, link direto do Instagram e legenda completa, separados por linhas tracejadas). Para copiar só um Top N, use Exportar."
-  },
-  "ig_copyall_title_none": {
-    "message": "Copiar as legendas dos posts exibidos"
-  },
-  "ig_count_posts": {
-    "message": "$1 posts"
-  },
-  "ig_count_showing": {
-    "message": "Mostrando $1 de $2"
-  },
-  "ig_kofi_title": {
-    "message": "☕ 100% grátis e privado — feito por um criador independente"
-  },
-  "ig_kofi_text": {
-    "message": "Economizou tempo ou quer um recurso novo, ajuste ou app novo? Dê um oi ou apoie o desenvolvimento no Ko-fi."
-  },
-  "ig_kofi_link": {
-    "message": "☕ Apoie ou peça recurso novo, ajuste ou app novo ↗"
-  },
-  "ig_kofi_dismiss": {
-    "message": "Dispensar o cartão de apoio"
-  },
-  "ig_footer_privacy": {
-    "message": "100% local no seu navegador · Nenhum dado coletado"
-  },
-  "ig_footer_support": {
-    "message": "☕ Apoie ou peça recurso novo, ajuste ou app novo no Ko-fi ↗"
-  },
-  "ig_start_title": {
-    "message": "Analisar os posts mais populares de @$1"
-  },
-  "ig_start_desc": {
-    "message": "Escolha quantos posts recentes analisar. Depois ordene por curtidas, comentários ou views, busque nas legendas, copie textos ou exporte em CSV / JSON."
-  },
-  "ig_n_posts": {
-    "message": "$1 posts"
-  },
-  "ig_opt_custom": {
-    "message": "Personalizado…"
-  },
-  "ig_opt_all": {
-    "message": "Todos os posts"
-  },
-  "ig_start_custom_label": {
-    "message": "Posts a analisar:"
-  },
-  "ig_start_custom_ph": {
-    "message": "ex.: 350"
-  },
-  "ig_start_cta": {
-    "message": "🔥 Iniciar análise"
-  },
-  "ig_start_note": {
-    "message": "100% local e grátis. \"Todos os posts\" faz uma pausa de ~1,5 s a cada 12 posts para evitar o limite do Instagram. Você pode clicar em Parar a qualquer momento."
-  },
-  "ig_none_title": {
-    "message": "Nenhum post encontrado"
-  },
-  "ig_none_desc": {
-    "message": "Tente outra palavra ou volte o filtro de tipo de mídia para \"Todos\"."
-  },
-  "ig_clear_filters": {
-    "message": "Limpar filtros"
-  },
-  "ig_card_open_post": {
-    "message": "Abrir o post no Instagram"
-  },
-  "ig_card_alt": {
-    "message": "Post nº $1"
-  },
-  "ig_likes_hidden": {
-    "message": "Oculto"
-  },
-  "ig_eng_title": {
-    "message": "Pontuação de engajamento = Curtidas + (Comentários × 3). Não conta views, para fotos e vídeos competirem de forma justa."
-  },
-  "ig_card_no_caption": {
-    "message": "Sem legenda"
-  },
-  "ig_card_copy": {
-    "message": "📋 Copiar legenda"
-  },
-  "ig_card_copied": {
-    "message": "✓ Copiado!"
-  },
-  "ig_card_open": {
-    "message": "Abrir ↗"
-  },
-  "ig_show_more": {
-    "message": "Mostrar mais $1 ($2 de $3 exibidos)"
-  },
-  "ig_status_starting": {
-    "message": "Iniciando a análise de @$1 ($2)…"
-  },
-  "ig_loading_title": {
-    "message": "Analisando @$1…"
-  },
-  "ig_loading_desc": {
-    "message": "Buscando os posts direto do Instagram, no seu navegador."
-  },
-  "ig_status_scanning_all": {
-    "message": "Analisando todos os posts… $1 carregados (clique em Parar quando quiser)"
-  },
-  "ig_status_scanning": {
-    "message": "Analisando… $1 / $2 posts carregados"
-  },
-  "ig_status_none": {
-    "message": "Nenhum post encontrado. O perfil pode não ter posts ou ser privado."
-  },
-  "ig_status_hidden_note": {
-    "message": " · Alguns posts têm as curtidas ocultas pelo dono"
-  },
-  "ig_status_stopped_note": {
-    "message": " (interrompido antes do fim)"
-  },
-  "ig_status_done": {
-    "message": "Pronto: $1 posts analisados$2"
-  },
-  "ig_status_kept": {
-    "message": " — mostrando os $1 posts já carregados."
-  },
-  "ig_status_stopping": {
-    "message": "Parando… mantendo os $1 posts já carregados."
-  },
-  "ig_status_ready_n": {
-    "message": "Pronto: $1 posts carregados de @$2."
-  },
-  "ig_status_ready": {
-    "message": "Pronto para analisar. Nada é enviado a servidores externos."
-  },
-  "ig_panel_aria": {
-    "message": "Top Posts de @$1"
-  },
-  "ig_limit_title": {
-    "message": "Número máximo de posts a analisar"
-  },
-  "ig_custom_ph": {
-    "message": "Posts"
-  },
-  "ig_custom_title": {
-    "message": "Digite quantos posts quiser analisar"
-  },
-  "ig_close_title": {
-    "message": "Fechar (Esc)"
-  },
-  "ig_close_aria": {
-    "message": "Fechar o painel"
-  },
-  "ig_sort_title": {
-    "message": "Ordenar posts (Melhor engajamento = Curtidas + Comentários × 3, sem contar views, para fotos e vídeos competirem de forma justa)"
-  },
-  "ig_sort_likes": {
-    "message": "Ordem: mais curtidas"
-  },
-  "ig_sort_engagement": {
-    "message": "Ordem: melhor engajamento (Curtidas + Comentários×3)"
-  },
-  "ig_sort_comments": {
-    "message": "Ordem: mais comentários"
-  },
-  "ig_sort_views": {
-    "message": "Ordem: mais views"
-  },
-  "ig_sort_date_desc": {
-    "message": "Ordem: mais recentes primeiro"
-  },
-  "ig_sort_date_asc": {
-    "message": "Ordem: mais antigos primeiro"
-  },
-  "ig_types_aria": {
-    "message": "Filtrar por tipo de mídia (combinável)"
-  },
-  "ig_types_title": {
-    "message": "Clique em um ou mais tipos para combinar filtros (ex.: Fotos + Carrosséis)"
-  },
-  "ig_search_ph": {
-    "message": "Buscar em legendas ou #hashtags…"
-  },
-  "ig_search_clear": {
-    "message": "Limpar busca"
-  },
-  "ig_copy_captions": {
-    "message": "📋 Copiar legendas"
-  },
-  "ig_export_btn": {
-    "message": "⬇ Exportar ▾"
-  },
-  "ig_export_title": {
-    "message": "Escolha quantos posts do topo baixar ou copiar (CSV, JSON ou legendas)"
-  },
-  "ig_export_include": {
-    "message": "Incluir na exportação"
-  },
-  "ig_scope_top_btn": {
-    "message": "Top $1"
-  },
-  "ig_export_custom_label": {
-    "message": "Ou um Top personalizado:"
-  },
-  "ig_export_custom_ph": {
-    "message": "ex.: 15"
-  },
-  "ig_export_custom_title": {
-    "message": "Digite qualquer número (ex.: 3, 15, 75) para exportar essa quantidade de posts do topo"
-  },
-  "ig_export_custom_unit": {
-    "message": "posts"
-  },
-  "ig_menu_csv": {
-    "message": "📊 Baixar CSV"
-  },
-  "ig_menu_csv_hint": {
-    "message": "Excel / Planilhas"
-  },
-  "ig_menu_json": {
-    "message": "🧾 Baixar JSON"
-  },
-  "ig_menu_json_hint": {
-    "message": "Dados estruturados"
-  },
-  "ig_menu_txt": {
-    "message": "📝 Baixar legendas"
-  },
-  "ig_menu_txt_hint": {
-    "message": "arquivo .txt"
-  },
-  "ig_menu_copy": {
-    "message": "📋 Copiar legendas selecionadas"
-  },
-  "ig_menu_copy_hint": {
-    "message": "Área de transferência"
-  },
-  "ig_toolbar_no_profile": {
-    "message": "Abra antes a página de um perfil do Instagram (instagram.com/usuario)."
-  },
-  "fpc_menuTitle": {
-    "message": "📸 Tirar print desta página"
-  },
-  "fpc_popTip": {
-    "message": "Mais rápido: clique com o botão direito na página e escolha 📸, ou use os atalhos acima."
-  },
-  "fpc_errBusy": {
-    "message": "Já existe uma captura em andamento. Espere um instante."
-  },
-  "kit_enableAll": {
-    "message": "Ligar tudo"
-  },
-  "kit_enableAllTip": {
-    "message": "Pede a permissão dos sites uma vez só"
-  },
-  "kit_capTip": {
-    "message": "Mais rápido: botão direito na página e 📸, ou Alt+Shift+1."
-  },
   "yt_onlyMatchesTip": {
     "message": "Mostra e exporta só as linhas que têm a palavra buscada. Escreva algo na busca para usar."
   },
@@ -1485,160 +1650,52 @@
   "yt_helpMdLinksPara": {
     "message": "links clicáveis do YouTube [MM:SS] no começo de cada parágrafo"
   },
-  "fpc_popFullTitle": {
-    "message": "Capturar página inteira"
+  "yt_removeCues": {
+    "message": "Remover [Música] / [Aplausos]"
   },
-  "fpc_popRegionTitle": {
-    "message": "Capturar região selecionada"
+  "yt_removeCuesTip": {
+    "message": "Esconde efeitos sonoros como [Música], [Aplausos] e ♪ da lista e de todas as exportações, deixando só a fala."
   },
-  "fpc_popVisibleTitle": {
-    "message": "Capturar área visível"
+  "yt_savedVtt": {
+    "message": "VTT salvo"
   },
-  "ig_btn_load_more": {
-    "message": "Carregar +$1"
+  "yt_copyAi": {
+    "message": "Para IA (com título e link)"
   },
-  "ig_btn_load_more_all": {
-    "message": "Carregar o resto"
+  "yt_helpAiTitle": {
+    "message": "Copiar para IA — $1"
   },
-  "ig_btn_fresh_title": {
-    "message": "Recomeçar do zero"
+  "yt_helpAiBody": {
+    "message": "Copia um cabeçalho curto (título, canal, URL) seguido da transcrição, pronto para colar no ChatGPT, Claude ou Gemini. Respeita as opções de marcas de tempo e parágrafos."
   },
-  "ig_status_resuming": {
-    "message": "Retomando de $1 até $2 posts de @$3…"
+  "yt_helpVttTitle": {
+    "message": "Legendas WebVTT (.vtt) — $1"
   },
-  "ig_status_reused": {
-    "message": "Mostrando os $1 posts já carregados (sem reescanear)."
+  "yt_helpVttBody": {
+    "message": "Arquivo de legenda para players web e vídeo HTML5 (00:00:00.000). Mesma temporização do SRT, sem sobreposição. Marcas de tempo e parágrafos não mudam este arquivo."
   },
-  "ig_status_all_already": {
-    "message": "Todos os $1 posts disponíveis neste perfil já estão carregados."
+  "yt_aiTitle": {
+    "message": "Título"
   },
-  "ai_popup_intro": {
-    "message": "Abra qualquer conversa de IA para exportar em Markdown, TXT, JSON ou HTML para impressão, ou junte vários chats em um pacote local:"
+  "yt_aiChannel": {
+    "message": "Canal"
   },
-  "ai_popup_tip_button": {
-    "message": "Clique em **Exportar chat** na barra do canto superior direito"
+  "yt_aiTranscript": {
+    "message": "Transcrição"
   },
-  "ai_popup_tip_menu": {
-    "message": "Ou no menu **•••** da conversa"
+  "yt_groupCopy": {
+    "message": "Copiar:"
   },
-  "ai_popup_tip_icon": {
-    "message": "Ou clique neste ícone da barra de ferramentas com um chat aberto"
+  "yt_groupDownload": {
+    "message": "Baixar:"
   },
-  "ai_popup_indie": {
-    "message": "☕ SaudaLabs · Independente"
+  "yt_showButton": {
+    "message": "Mostrar botões na página"
   },
-  "ai_popup_support": {
-    "message": "☕ Apoie ou peça recurso novo, ajuste ou app novo ↗"
+  "yt_showButtonTitle": {
+    "message": "Desligado, a extensão abre só pelo ícone na barra do navegador."
   },
-  "ai_batch_sidebar_loaded": {
-    "message": "$1 chats encontrados na barra lateral do $2. Filtre por Projeto/Gem ou clique para abrir e exportar."
-  },
-  "ai_rescan_sidebar": {
-    "message": "↻ Reexaminar"
-  },
-  "ai_rescan_sidebar_tip": {
-    "message": "Role a barra lateral para carregar mais chats/Gems/Notebooks e clique aqui para atualizar."
-  },
-  "ai_err_extract_title": {
-    "message": "Não foi possível ler o chat"
-  },
-  "ai_err_extract_body": {
-    "message": "Tente recarregar a página ou rolar a conversa e depois clique em Atualizar."
-  },
-  "x_popupSub": {
-    "message": "100% local e aberto · Nenhum dado coletado"
-  },
-  "x_popupIntro": {
-    "message": "Abra a página de Itens salvos / Histórico do X para coletar, pesquisar, filtrar e exportar seus posts salvos:"
-  },
-  "x_popupItem1": {
-    "message": "Funciona em **x.com/i/history** (Salvos / Curtidas) e em **x.com/i/bookmarks**"
-  },
-  "x_popupItem2": {
-    "message": "Clique neste ícone da barra ou no botão **Exportar itens salvos** no X"
-  },
-  "x_popupItem3": {
-    "message": "Exporte para CSV, JSON ou Markdown, 100% offline"
-  },
-  "x_popupOpen": {
-    "message": "Abrir Itens salvos / Histórico do X ↗"
-  },
-  "x_popupKofi": {
-    "message": "☕ Apoie ou peça recurso novo, ajuste ou app novo ↗"
-  },
-  "x_popupIndie": {
-    "message": "☕ SaudaLabs · Indie"
-  },
-  "x_statusNoneFound": {
-    "message": "Nenhum card de item salvo foi detectado aqui. Confira se a aba de Salvos está aberta e visível e tente de novo."
-  },
-  "fpc_popSubtitle": {
-    "message": "PNG, JPG e PDF · Editor de desfoque grátis"
-  },
-  "fpc_popPrivacy": {
-    "message": "Só acessa a aba que você captura · 100% local"
-  },
-  "fpc_popFullDesc": {
-    "message": "Rola sozinho, esconde cabeçalhos fixos e junta tudo"
-  },
-  "fpc_popLoadedTitle": {
-    "message": "Capturar carregado até agora"
-  },
-  "fpc_popLoadedDesc": {
-    "message": "Trava na altura já carregada — ideal para sites com rolagem infinita (X/Twitter)"
-  },
-  "fpc_popVisibleDesc": {
-    "message": "Print instantâneo da tela com 1 clique"
-  },
-  "fpc_popRegionDesc": {
-    "message": "Arraste uma caixa em qualquer parte da tela"
-  },
-  "fpc_popFooter": {
-    "message": "Sem rastreio · Sem paywall · Por SaudaLabs"
-  },
-  "fpc_popKofi": {
-    "message": "Apoie ou peça recurso novo, ajuste ou app novo no Ko-fi ☕"
-  },
-  "fpc_popStatusFull": {
-    "message": "Rolando e juntando a página… mantenha esta aba aberta (Esc para parar)."
-  },
-  "fpc_popStatusLoaded": {
-    "message": "Capturando o que já carregou… mantenha esta aba aberta (Esc para parar)."
-  },
-  "fpc_popStatusVisible": {
-    "message": "Capturando a área visível…"
-  },
-  "fpc_popStatusRegion": {
-    "message": "Abrindo o seletor de região na página…"
-  },
-  "yt_popupSub": {
-    "message": "100% local · Nenhum dado coletado"
-  },
-  "yt_popupIntro": {
-    "message": "Abra qualquer vídeo do YouTube para pesquisar, copiar e baixar a transcrição:"
-  },
-  "yt_popupItem1": {
-    "message": "Clique em **Transcrição** abaixo do vídeo (ao lado de Gostei / Compartilhar)"
-  },
-  "yt_popupItem2": {
-    "message": "Ou clique no ícone **CC+** na barra do player do vídeo"
-  },
-  "yt_popupItem3": {
-    "message": "Ou clique neste ícone da barra enquanto assiste a um vídeo"
-  },
-  "yt_popupOpen": {
-    "message": "Abrir o YouTube ↗"
-  },
-  "yt_popupKofi": {
-    "message": "☕ Apoie ou peça recurso novo, ajuste ou app novo ↗"
-  },
-  "yt_popupIndie": {
-    "message": "☕ SaudaLabs · Indie"
-  },
-  "kit_capLoaded": {
-    "message": "Carregado"
-  },
-  "kit_capLoadedTip": {
-    "message": "Trava na altura já carregada — ideal para sites com rolagem infinita (X/Twitter)"
+  "yt_kitNote": {
+    "message": "Quer as 5 extensões em uma só? Conheça o kit SaudaLabs ↗"
   }
 }

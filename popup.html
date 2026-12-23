@@ -188,6 +188,8 @@
     border-radius: 50%;
     transition: transform 0.18s ease;
   }
+  .switch input:focus-visible + .slider { outline: 2px solid #38bdf8; outline-offset: 2px; }
+  .open-btn:focus-visible, .cap-btn:focus-visible, .all-btn:focus-visible { outline: 2px solid #38bdf8; outline-offset: 2px; }
   .switch input:checked + .slider {
     background: #10b981;
   }
@@ -290,15 +292,17 @@
     <span class="counter-pill" id="activeCounter">0 / 5 active</span>
   </div>
 
-  <div class="notice" id="noticeBox"></div>
+  <div class="notice" id="noticeBox" role="status" aria-live="polite"></div>
   <button type="button" class="all-btn" id="enableAll" hidden><b data-i18n="kit_enableAll">Turn everything on</b><span data-i18n="kit_enableAllTip"></span></button>
   <div class="modules" id="modulesList"></div>
 
   <div class="footer">
-    <span data-i18n="kit_footerText">100% free &amp; local by SaudaLabs · Zero tracking</span>
+    <span data-i18n="kit_footerText">100% local, by SaudaLabs · Zero tracking</span>
     <a href="https://ko-fi.com/saudalabs" target="_blank" rel="noopener noreferrer" data-i18n="kit_footerLink">Support or request a new feature, tweak, or new app ↗</a>
   </div>
 
+  <script src="textos.js"></script>
+  <script src="idioma.js"></script>
   <script src="modules-config.js"></script>
   <script src="popup.js"></script>
 </body>

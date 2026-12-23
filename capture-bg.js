@@ -1,5 +1,8 @@
 // Background brain of the capture: it asks the page to scroll, takes a screenshot per
 // step, and hands the pile of frames to the editor tab. No servers, no accounts, no drama.
+// Chrome loads one file only, so it asks for the language files here. Firefox lists them in the manifest.
+if (typeof importScripts === 'function' && !globalThis.SAUDALABS_I18N) importScripts('textos.js', 'idioma.js');
+
 (() => {
   'use strict';
 
@@ -9,14 +12,21 @@
 
   // Looks up a translated string; falls back to the key so a gap shows up instead of a blank.
   function t(key, ...values) {
-    return api.i18n.getMessage(key, values.map(String)) || key;
+    return globalThis.SAUDALABS_I18N.getMessage(key, values.map(String)) || key;
   }
 
   // Canvas safety rails: browsers crash or silently give up on huge canvases, so we cap the
   // side length and the total pixel count. Measured in device pixels, because that is what bites.
   const MAX_CANVAS_SIDE_PX = 32000;
   const MAX_CANVAS_AREA_PX = 100000000;
-  const STORAGE_PAYLOAD_MAX_BYTES = 4 * 1024 * 1024;
+  // A page longer than one canvas becomes several images, each in its own editor tab.
+  const MAX_PARTS = 4;
+  const MAX_STEPS = 220; // screens; an endless feed has to end somewhere
+  // Backup copy in extension storage (only where the browser grants it): captures bigger than this stay in memory only.
+  const STORAGE_PAYLOAD_MAX_BYTES = 400 * 1024 * 1024;
+  // Never wait forever for a page: a frozen or navigating tab must not wedge the capture.
+  const MESSAGE_TIMEOUT_MS = 20000;
+  const STORAGE_INDEX_KEY = 'fpc_capidx';
   // captureVisibleTab is rate limited (about 2 calls per second);
   // 560 ms keeps us just under the bouncer's radar.
   const CAPTURE_MIN_INTERVAL_MS = 560;
@@ -91,6 +101,10 @@
 
   function callTabsSendMessage(tabId, message) {
     return new Promise((resolve, reject) => {
+      const timer = setTimeout(() => reject(new Error(t('fpc_errPageTimeout'))), MESSAGE_TIMEOUT_MS);
+      const done = (fn) => (v) => { clearTimeout(timer); fn(v); };
+      resolve = done(resolve);
+      reject = done(reject);
       try {
         const res = api.tabs.sendMessage(tabId, message, (reply) => {
           if (api.runtime.lastError) reject(new Error(api.runtime.lastError.message));
@@ -122,12 +136,12 @@
     if (api.scripting && api.scripting.executeScript) {
       return api.scripting.executeScript({
         target: { tabId },
-        files: ['capture-helper.js'],
+        files: ['textos.js', 'idioma.js', 'capture-helper.js'],
       });
     }
-    return new Promise((resolve, reject) => {
+    const inject = (file) => new Promise((resolve, reject) => {
       try {
-        const res = api.tabs.executeScript(tabId, { file: 'capture-helper.js' }, (out) => {
+        const res = api.tabs.executeScript(tabId, { file }, (out) => {
           if (api.runtime.lastError) reject(new Error(api.runtime.lastError.message));
           else resolve(out);
         });
@@ -136,6 +150,7 @@
         reject(err);
       }
     });
+    return inject('textos.js').then(() => inject('idioma.js')).then(() => inject('capture-helper.js'));
   }
 
   // Ping first, inject only if nobody answers: the helper guards itself, but why make it do extra work.
@@ -187,6 +202,25 @@
     throw new Error(t('fpc_errCaptureTab'));
   }
 
+  // True while this tab is still the one the user is looking at in its window. captureVisibleTab shoots
+  // whatever tab is in front, so we check before AND after each shot and throw away frames of other tabs.
+  async function isTabInFront(tab) {
+    try {
+      const cur = await callTabsGet(tab.id);
+      return Boolean(cur && cur.active);
+    } catch (_) {
+      return false;
+    }
+  }
+
+  // One screenshot that is guaranteed to show `tab`; null when the user switched away (frame discarded).
+  async function captureTabFrame(tab) {
+    if (!(await isTabInFront(tab))) return null;
+    const dataUrl = await captureVisiblePaced(tab.windowId);
+    if (!(await isTabInFront(tab))) return null;
+    return dataUrl;
+  }
+
   // Tallest canvas (in device pixels) we are willing to build for a page this wide.
   function computeMaxCanvasHeightPx(viewportW, dpr) {
     const widthPx = Math.max(1, Math.round(viewportW * dpr));
@@ -202,19 +236,49 @@
     return total;
   }
 
-  // Drops stored capture copies that outlived their TTL so they cannot fill the quota.
-  async function purgeStoredCaptures() {
-    if (!api.storage || !api.storage.local) return;
-    try {
-      const all = await api.storage.local.get(null);
-      const now = Date.now();
-      const stale = Object.keys(all || {}).filter((key) => {
-        if (!key.startsWith('fpc_cap_')) return false;
-        const item = all[key];
-        return !item || typeof item.createdAt !== 'number' || now - item.createdAt > CAPTURE_TTL_MS;
-      });
-      if (stale.length > 0) await api.storage.local.remove(stale);
-    } catch (_) {}
+  // Storage layout: one small index (id -> {t: createdAt, n: frameCount}), one header per capture
+  // (fpc_cap_<id>) and one key per frame (fpc_cap_<id>_f<i>), so no single write is huge.
+  // Writes to the index run one after another.
+  let storageQueue = Promise.resolve();
+  function withStorageLock(fn) {
+    storageQueue = storageQueue.then(fn, fn);
+    return storageQueue;
+  }
+
+  function storageKeysFor(id, frameCount) {
+    const keys = [`fpc_cap_${id}`];
+    for (let i = 0; i < frameCount; i += 1) keys.push(`fpc_cap_${id}_f${i}`);
+    return keys;
+  }
+
+  // Drops stored copies older than the TTL (and anything left by older versions, which kept whole
+  // captures in single keys), so screenshots never linger on disk.
+  function purgeStoredCaptures(removeAll = false) {
+    if (!api.storage || !api.storage.local) return Promise.resolve();
+    return withStorageLock(async () => {
+      try {
+        const store = api.storage.local;
+        const data = await store.get([STORAGE_INDEX_KEY, 'fpc_legacy_purged']);
+        const index = (data && data[STORAGE_INDEX_KEY]) || {};
+        const doomed = [];
+        if (!data.fpc_legacy_purged) {
+          const all = await store.get(null);
+          for (const key of Object.keys(all || {})) {
+            if (key.startsWith('fpc_cap_')) doomed.push(key);
+          }
+          await store.set({ fpc_legacy_purged: true });
+        }
+        const now = Date.now();
+        for (const [id, info] of Object.entries(index)) {
+          if (removeAll || !info || typeof info.t !== 'number' || now - info.t > CAPTURE_TTL_MS) {
+            doomed.push(...storageKeysFor(id, (info && info.n) || 0));
+            delete index[id];
+          }
+        }
+        if (doomed.length > 0) await store.remove(doomed);
+        await store.set({ [STORAGE_INDEX_KEY]: index });
+      } catch (_) {}
+    });
   }
 
   // Keeps at most five captures and forgets each after its TTL, so memory does not
@@ -235,22 +299,36 @@
     setTimeout(() => pendingCaptures.delete(payload.id), CAPTURE_TTL_MS);
   }
 
+  // Writes the backup copy (header plus one key per frame). Runs after the editor tab is opened, so the
+  // user never waits for the disk; on any failure the partial copy is removed again.
+  function persistPayload(payload) {
+    if (!api.storage || !api.storage.local) return Promise.resolve();
+    if (estimatePayloadBytes(payload) > STORAGE_PAYLOAD_MAX_BYTES) return Promise.resolve();
+    return withStorageLock(async () => {
+      const frames = payload.frames || [];
+      const keys = storageKeysFor(payload.id, frames.length);
+      try {
+        const head = { ...payload, frames: frames.map(({ actualX, actualY }) => ({ actualX, actualY })) };
+        const items = { [keys[0]]: head };
+        frames.forEach((f, i) => { items[keys[i + 1]] = f.dataUrl; });
+        await api.storage.local.set(items);
+        const data = await api.storage.local.get(STORAGE_INDEX_KEY);
+        const index = (data && data[STORAGE_INDEX_KEY]) || {};
+        index[payload.id] = { t: payload.createdAt, n: frames.length };
+        await api.storage.local.set({ [STORAGE_INDEX_KEY]: index });
+      } catch (_) {
+        try { await api.storage.local.remove(keys); } catch (_e) {}
+      }
+    });
+  }
+
   // Stores the capture, opens the editor tab and points it at the capture id.
-  // Where extension storage exists (the toolkit build), small captures also get a copy there,
-  // so a reload still works after the background process has gone for a nap.
-  // Big ones stay in memory only: storage has a quota.
   async function openEditorWithPayload(payload) {
     storePayload(payload);
-    if (api.storage && api.storage.local) {
-      try {
-        await purgeStoredCaptures();
-        if (estimatePayloadBytes(payload) < STORAGE_PAYLOAD_MAX_BYTES) {
-          await api.storage.local.set({ [`fpc_cap_${payload.id}`]: payload });
-        }
-      } catch (_) {}
-    }
     const url = `${api.runtime.getURL('editor.html')}?id=${encodeURIComponent(payload.id)}`;
-    await callTabsCreate({ url });
+    const opened = callTabsCreate({ url });
+    purgeStoredCaptures().then(() => persistPayload(payload));
+    await opened;
   }
 
   // The tab we were asked about, or else whatever the user is looking at right now.
@@ -263,7 +341,8 @@
 
   // Visible-area mode: one screenshot, no scrolling, no suspense.
   async function captureVisibleArea(tab) {
-    const dataUrl = await captureVisiblePaced(tab.windowId);
+    const dataUrl = await captureTabFrame(tab);
+    if (!dataUrl) throw new Error(t('fpc_errTabSwitched'));
     const id = `cap_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
     await openEditorWithPayload({
       id,
@@ -296,41 +375,66 @@
     const dpr = m.dpr || 1;
     // Visible content height per frame (excludes horizontal scrollbar).
     const stepH = Math.max(1, m.clientH || m.viewportH);
-    const maxCanvasHeightPx = computeMaxCanvasHeightPx(m.viewportW, dpr);
+    const scroller = m.scroller || null; // inner panel that scrolls instead of the window (cropped out of each frame)
+    const maxCanvasHeightPx = computeMaxCanvasHeightPx(scroller ? scroller.w : m.viewportW, dpr);
     const maxCssHeight = Math.max(m.viewportH, Math.floor(maxCanvasHeightPx / dpr));
-    // Anything beyond the canvas limit is cut off, and the editor shows a banner
-    // saying so (no silent haircuts).
-    const effectiveHeight = Math.min(initialHeight, maxCssHeight);
-    const truncated = initialHeight > maxCssHeight;
-    const estimatedSteps = Math.max(1, Math.ceil(effectiveHeight / stepH));
+    // 'loaded' stops at the height the page has now; 'full' follows the page while it keeps growing.
+    // Anything beyond the limit is left out, and the editor says so (no silent haircuts).
+    const limit = maxCssHeight * MAX_PARTS;
+    let pageHeight = initialHeight;
+    const goal = () => Math.min(pageHeight, limit);
 
     const frames = [];
+    let switchedAway = false;
+    let userCancelled = false;
     let prevActualY = -1;
     let y = 0;
 
     try {
-      // Hard stop at 80 screens: an infinite-scroll feed would otherwise keep us scrolling
-      // until the sun burns out. The first frame hides only bottom bars (cookie banners);
+      // The first frame hides only bottom bars (cookie banners);
       // later frames hide every fixed header, or it would repeat in each slice.
-      for (let step = 0; step < 80; step += 1) {
-        const maxValidScrollY = Math.max(0, (lockHeight ? effectiveHeight : initialHeight) - stepH);
+      for (let step = 0; step < MAX_STEPS; step += 1) {
+        const estimatedSteps = Math.max(1, Math.ceil(goal() / stepH));
+        const maxValidScrollY = Math.max(0, goal() - stepH);
         const targetY = Math.min(y, maxValidScrollY);
 
         setBadge(`${Math.min(step + 1, estimatedSteps)}/${estimatedSteps}`);
 
-        const scrollRes = await callTabsSendMessage(tab.id, {
-          type: 'SAUDALABS_FPC_SCROLL_TO',
-          x: 0,
-          y: targetY,
-          hideFixed: step > 0,
-          hideBottomFixed: step === 0 && estimatedSteps > 1,
-        });
-
-        // User pressed Esc: stop cleanly and keep whatever frames we already captured.
-        if (scrollRes && scrollRes.cancelled && frames.length > 0) {
+        // Browsers freeze a page the moment you leave its tab, so its answer may never come.
+        // Watch the tab meanwhile, or the good frames would be lost to a timeout.
+        let scrollRes;
+        let waiting = true;
+        const leftTab = (async () => {
+          while (waiting) {
+            await new Promise((r) => setTimeout(r, 300));
+            if (waiting && !(await isTabInFront(tab))) return 'left';
+          }
+          return null;
+        })();
+        try {
+          scrollRes = await Promise.race([leftTab, callTabsSendMessage(tab.id, {
+            type: 'SAUDALABS_FPC_SCROLL_TO',
+            x: 0,
+            y: targetY,
+            waitForMore: !lockHeight,
+            hideFixed: step > 0,
+            hideBottomFixed: step === 0 && estimatedSteps > 1,
+          })]);
+        } finally {
+          waiting = false;
+        }
+        if (scrollRes === 'left') {
+          switchedAway = true;
           break;
         }
 
+        // User pressed Esc: stop cleanly and keep whatever frames we already captured.
+        if (scrollRes && scrollRes.cancelled && frames.length > 0) {
+          userCancelled = true;
+          break;
+        }
+
+        if (!lockHeight && scrollRes && scrollRes.scrollHeight > pageHeight) pageHeight = scrollRes.scrollHeight;
         const actualY = scrollRes && typeof scrollRes.actualY === 'number' ? scrollRes.actualY : targetY;
         const actualX = scrollRes && typeof scrollRes.actualX === 'number' ? scrollRes.actualX : 0;
 
@@ -340,10 +444,14 @@
         }
         prevActualY = actualY;
 
-        const dataUrl = await captureVisiblePaced(tab.windowId);
+        const dataUrl = await captureTabFrame(tab);
+        if (!dataUrl) {
+          switchedAway = true; // the user left the tab: keep the good frames, drop this one
+          break;
+        }
         frames.push({ dataUrl, actualX, actualY });
 
-        if (actualY + stepH >= effectiveHeight || (lockHeight && targetY >= maxValidScrollY)) {
+        if (actualY + stepH >= goal() || (lockHeight && targetY >= maxValidScrollY)) {
           break;
         }
         y = actualY + stepH;
@@ -360,31 +468,42 @@
       } catch (_) {}
     }
 
+    if (frames.length === 0) throw new Error(t('fpc_errTabSwitched'));
     const lastFrame = frames[frames.length - 1];
-    const finalCssHeight = Math.min(
-      effectiveHeight,
-      lastFrame ? lastFrame.actualY + stepH : effectiveHeight
-    );
+    const finalHeight = Math.min(goal(), lastFrame.actualY + stepH);
 
-    const id = `cap_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
-    await openEditorWithPayload({
-      id,
-      mode: lockHeight ? 'loaded' : 'full',
-      title: m.title || tab.title || 'full-page-capture',
-      url: m.url || tab.url || '',
-      frames,
-      meta: {
-        scrollWidth: m.viewportW,
-        scrollHeight: finalCssHeight,
-        viewportW: m.viewportW,
-        viewportH: m.viewportH,
-        dpr,
-        truncated,
-        lockedHeight: lockHeight ? initialHeight : null,
-        maxCanvasHeightPx,
-      },
-      createdAt: Date.now(),
-    });
+    // Cut the pile of frames into images that fit in one canvas
+    const parts = [];
+    for (const frame of frames) {
+      const part = parts[parts.length - 1];
+      if (part && frame.actualY + stepH - part.top <= maxCssHeight) part.frames.push(frame);
+      else parts.push({ top: frame.actualY, frames: [frame] });
+    }
+    const baseTitle = m.title || tab.title || 'full-page-capture';
+    for (let i = 0; i < parts.length; i += 1) {
+      const part = parts[i];
+      const isLast = i === parts.length - 1;
+      const end = isLast ? finalHeight : parts[i + 1].top;
+      await openEditorWithPayload({
+        id: `cap_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`,
+        mode: lockHeight ? 'loaded' : 'full',
+        title: parts.length > 1 ? `${baseTitle} (${i + 1} of ${parts.length})` : baseTitle,
+        url: m.url || tab.url || '',
+        frames: part.frames.map((f) => ({ ...f, actualY: f.actualY - part.top })),
+        meta: {
+          scrollWidth: m.viewportW,
+          scrollHeight: end - part.top,
+          viewportW: m.viewportW,
+          viewportH: m.viewportH,
+          dpr,
+          truncated: isLast && !switchedAway && !userCancelled && pageHeight > finalHeight + stepH / 2,
+          scroller,
+          notice: isLast && switchedAway ? 'switched' : (!scroller && !userCancelled && frames.length === 1 && initialHeight > stepH * 1.5 ? 'noScroll' : null),
+          maxCanvasHeightPx,
+        },
+        createdAt: Date.now(),
+      });
+    }
 
     return { ok: true };
   }
@@ -403,7 +522,8 @@
   // Region mode, part 2: the page reports the rectangle; we screenshot the tab and let the editor crop it.
   async function handleRegionSelected(rect, senderTab) {
     const tab = senderTab || (await resolveTargetTab(null));
-    const dataUrl = await captureVisiblePaced(tab.windowId);
+    const dataUrl = await captureTabFrame(tab);
+    if (!dataUrl) throw new Error(t('fpc_errTabSwitched'));
     const id = `cap_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
     await openEditorWithPayload({
       id,
@@ -422,10 +542,17 @@
 
   // One capture at a time: an impatient second request gets a polite no instead of a race.
   let capturing = false;
-  async function runCapture(mode, tabId) {
+  async function runCapture(mode, tabId, delayMs = 0) {
     if (capturing) throw new Error(t('fpc_errBusy'));
     capturing = true;
     try {
+      // Optional countdown (popup checkbox) so hover menus and tooltips can be opened first.
+      const wait = mode === 'region' ? 0 : Math.max(0, Math.min(10000, Number(delayMs) || 0));
+      for (let left = Math.ceil(wait / 1000); left > 0; left -= 1) {
+        setBadge(String(left));
+        await sleep(1000);
+      }
+      if (wait > 0) setBadge('');
       const tab = await resolveTargetTab(tabId);
       if (mode === 'visible') return await captureVisibleArea(tab);
       if (mode === 'region') return await startRegionCapture(tab);
@@ -503,14 +630,28 @@
       captureFromGesture(command.replace('capture-', ''), tab);
     });
   }
+  // Old screenshots must not linger: purge whenever the background wakes up, and at browser start.
+  purgeStoredCaptures();
+  if (api.runtime.onStartup) api.runtime.onStartup.addListener(() => purgeStoredCaptures());
+
   // On our own we always show the menu; the toolkit decides for itself (its module can be off).
   globalThis.SAUDALABS_FPC_MENU = buildMenu;
-  if (!globalThis.SAUDALABS_TOOLKIT_MODULES) buildMenu(true);
+  if (!globalThis.SAUDALABS_TOOLKIT_MODULES) {
+    buildMenu(true);
+    globalThis.SAUDALABS_I18N.onChange(() => buildMenu(true));
+  }
 
   // Message desk: capture requests from the popup, the selected region from the page,
   // and the editor asking for its capture (header first, then each frame on its own).
   api.runtime.onMessage.addListener((msg, sender, sendResponse) => {
     if (!msg || typeof msg.type !== 'string') return undefined;
+
+    if (msg.type === 'SAUDALABS_FPC_CAPTURE' && msg.delayMs > 0 && msg.mode !== 'region') {
+      // With a countdown the popup closes right away, so errors are shown on the toolbar icon instead.
+      sendResponse({ ok: true, scheduled: true });
+      runCapture(msg.mode, msg.tabId, msg.delayMs).catch((err) => flagProblem(err && err.message ? err.message : String(err)));
+      return false;
+    }
 
     if (msg.type === 'SAUDALABS_FPC_CAPTURE') {
       runCapture(msg.mode, msg.tabId)

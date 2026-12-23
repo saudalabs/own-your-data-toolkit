@@ -1,6 +1,7 @@
 // Service worker of the toolkit. importScripts pulls in the module list and the capture engine
 // (capture-bg.js, a copy of the standalone background.js), so everything lives in one worker.
-importScripts('modules-config.js', 'capture-bg.js');
+// Firefox has no importScripts here: its manifest lists the same files instead.
+if (typeof importScripts === 'function') importScripts('textos.js', 'idioma.js', 'modules-config.js', 'capture-bg.js', 'gemini-bg.js');
 
 (() => {
   'use strict';
@@ -9,10 +10,19 @@ importScripts('modules-config.js', 'capture-bg.js');
 
   // Looks up a translated string; falls back to the key so a gap shows up instead of a blank.
   function t(key, ...values) {
-    return api.i18n.getMessage(key, values.map(String)) || key;
+    return globalThis.SAUDALABS_I18N.getMessage(key, values.map(String)) || key;
   }
   const MODULES = globalThis.SAUDALABS_TOOLKIT_MODULES || [];
   const urlMatches = globalThis.SAUDALABS_URL_MATCHES || (() => false);
+  const originOfMatch = globalThis.SAUDALABS_ORIGIN_OF_MATCH || ((p) => p);
+
+  // Changes to the on/off map run one at a time, so two quick toggles cannot overwrite each other.
+  let mutationLock = Promise.resolve();
+  function withLock(fn) {
+    const run = mutationLock.then(fn, fn);
+    mutationLock = run.catch(() => {});
+    return run;
+  }
 
   // Which modules are switched on lives in storage; PENDING_KEY remembers a module whose permission prompt is still open
   // (the popup may close before the answer arrives).
@@ -33,13 +43,35 @@ importScripts('modules-config.js', 'capture-bg.js');
     await api.storage.local.set({ [STORAGE_KEY]: map });
   }
 
-  // True when the user has granted every host this module needs.
+  // True when the user has granted every one of these hosts.
   async function hasOrigins(origins) {
     try {
       return await api.permissions.contains({ origins });
     } catch (_) {
       return false;
     }
+  }
+
+  // The hosts of this module that the user has granted (one by one).
+  async function grantedOrigins(mod) {
+    const out = [];
+    for (const origin of mod.origins) {
+      if (await hasOrigins([origin])) out.push(origin);
+    }
+    return out;
+  }
+
+  // Does the module have the access it needs? 'any' modules only need one of their sites; the others need all.
+  async function hasModuleAccess(mod) {
+    if (mod.originsMode === 'any') return (await grantedOrigins(mod)).length > 0;
+    return hasOrigins(mod.origins);
+  }
+
+  // Content-script patterns to register: for 'any' modules, only the sites that were actually granted.
+  async function matchesToRegister(mod) {
+    if (mod.originsMode !== 'any') return mod.matches;
+    const granted = new Set(await grantedOrigins(mod));
+    return mod.matches.filter((m) => granted.has(originOfMatch(m)));
   }
 
   // Syncs run one after another, so two quick toggles cannot trample each other's registrations.
@@ -53,34 +85,37 @@ importScripts('modules-config.js', 'capture-bg.js');
 
     const existing = await api.scripting.getRegisteredContentScripts();
     const existingIds = new Set(existing.map((s) => s.id));
+    const existingMatches = new Map(existing.map((s) => [s.id, JSON.stringify([...(s.matches || [])].sort())]));
+    const disabledNow = [];
 
     const toRegister = [];
     const toUnregister = [];
 
+    const idsOf = (mod) => (mod.pageFile ? [mod.scriptId, `${mod.scriptId}-page`] : [mod.scriptId]);
     for (const mod of MODULES) {
       const wantsEnabled = Boolean(enabledMap[mod.key]);
       if (mod.alwaysActiveTab) {
         continue;
       }
-      const permitted = wantsEnabled ? await hasOrigins(mod.origins) : false;
+      const permitted = wantsEnabled ? await hasModuleAccess(mod) : false;
 
       if (wantsEnabled && !permitted) {
         enabledMap[mod.key] = false;
+        disabledNow.push(mod.key);
         mapChanged = true;
       }
 
       if (wantsEnabled && permitted) {
-        if (!existingIds.has(mod.scriptId)) {
-          toRegister.push({
-            id: mod.scriptId,
-            js: [mod.file],
-            matches: mod.matches,
-            runAt: 'document_idle',
-            persistAcrossSessions: true,
-          });
-        }
-      } else if (existingIds.has(mod.scriptId)) {
-        toUnregister.push(mod.scriptId);
+        const matches = await matchesToRegister(mod);
+        const sameMatches = existingMatches.get(mod.scriptId) === JSON.stringify([...matches].sort());
+        if (sameMatches && idsOf(mod).every((id) => existingIds.has(id))) continue;
+        toUnregister.push(...idsOf(mod).filter((id) => existingIds.has(id))); // something changed: register again
+        const [id, pageId] = idsOf(mod);
+        const scripts = [{ id, js: ['textos.js', 'idioma.js', mod.file], matches, runAt: 'document_idle', persistAcrossSessions: true }];
+        if (pageId) scripts.push({ id: pageId, js: [mod.pageFile], matches, runAt: 'document_start', world: 'MAIN', persistAcrossSessions: true });
+        toRegister.push({ mod, scripts });
+      } else {
+        toUnregister.push(...idsOf(mod).filter((id) => existingIds.has(id)));
       }
     }
 
@@ -90,20 +125,47 @@ importScripts('modules-config.js', 'capture-bg.js');
       } catch (_) {}
     }
 
-    if (toRegister.length > 0) {
-      await api.scripting.registerContentScripts(toRegister);
+    // One broken registration must not stop the others, the saved state or the menu.
+    for (const { mod: failed, scripts } of toRegister) {
+      try {
+        await api.scripting.registerContentScripts(scripts);
+      } catch (_) {
+        enabledMap[failed.key] = false;
+        disabledNow.push(failed.key);
+        mapChanged = true;
+      }
     }
 
-    if (mapChanged) {
-      await saveEnabledMap(enabledMap);
+    try {
+      if (mapChanged) {
+        // Re-read before saving so a toggle that landed meanwhile is not overwritten.
+        const fresh = await getEnabledMap();
+        for (const key of Object.keys(enabledMap)) if (enabledMap[key] === false && (disabledNow.includes(key) || !fresh[key])) fresh[key] = false;
+        await saveEnabledMap(fresh);
+        Object.assign(enabledMap, fresh);
+      }
+    } finally {
+      try { globalThis.SAUDALABS_FPC_MENU(Boolean(enabledMap.full_page_capture)); } catch (_) {}
     }
-
-    globalThis.SAUDALABS_FPC_MENU(Boolean(enabledMap.full_page_capture));
     return enabledMap;
   }
 
   // The capture engine asks this before answering a keyboard shortcut.
-  globalThis.SAUDALABS_FPC_ALLOWED = async () => Boolean((await getEnabledMap()).full_page_capture);
+  // When the module is off the shortcut says so on the toolbar icon, instead of doing nothing silently.
+  globalThis.SAUDALABS_FPC_ALLOWED = async () => {
+    if (Boolean((await getEnabledMap()).full_page_capture)) return true;
+    try {
+      const info = api.runtime.getManifest();
+      const normal = info.action.default_title;
+      api.action.setBadgeText({ text: '!' });
+      api.action.setTitle({ title: `${normal}\n⚠ ${t('kit_errModuleOff')}` });
+      setTimeout(() => {
+        api.action.setBadgeText({ text: '' });
+        api.action.setTitle({ title: normal });
+      }, 6000);
+    } catch (_) {}
+    return false;
+  };
 
   // Queues a sync behind the previous one (even a failed one).
   function syncAllModules() {
@@ -117,9 +179,10 @@ importScripts('modules-config.js', 'capture-bg.js');
     try {
       const tab = await api.tabs.get(tabId);
       if (!tab || !tab.url || !urlMatches(tab.url, mod.matches)) return false;
+      if (mod.pageFile) await api.scripting.executeScript({ target: { tabId }, files: [mod.pageFile], world: 'MAIN' });
       await api.scripting.executeScript({
         target: { tabId },
-        files: [mod.file],
+        files: ['textos.js', 'idioma.js', mod.file],
       });
       return true;
     } catch (_) {
@@ -128,12 +191,16 @@ importScripts('modules-config.js', 'capture-bg.js');
   }
 
   // Turns a module on: needs its host permission first (the capture module needs none, it only uses the active tab).
-  async function enableModule(moduleKey, tabId) {
+  function enableModule(moduleKey, tabId) {
+    return withLock(() => enableModuleInternal(moduleKey, tabId));
+  }
+
+  async function enableModuleInternal(moduleKey, tabId) {
     const mod = MODULES.find((m) => m.key === moduleKey);
     if (!mod) return { ok: false, error: t('kit_errUnknownModule') };
 
     if (!mod.alwaysActiveTab) {
-      const permitted = await hasOrigins(mod.origins);
+      const permitted = await hasModuleAccess(mod);
       if (!permitted) {
         return { ok: false, error: t('kit_errNoPermission') };
       }
@@ -149,10 +216,14 @@ importScripts('modules-config.js', 'capture-bg.js');
   }
 
   // Turns several modules on with one read and one write, so two callers at once cannot undo each other.
-  async function enableAll(tabId) {
+  function enableAll(tabId) {
+    return withLock(() => enableAllInternal(tabId));
+  }
+
+  async function enableAllInternal(tabId) {
     const enabledMap = await getEnabledMap();
     for (const mod of MODULES) {
-      if (mod.alwaysActiveTab || (await hasOrigins(mod.origins))) enabledMap[mod.key] = true;
+      if (mod.alwaysActiveTab || (await hasModuleAccess(mod))) enabledMap[mod.key] = true;
     }
     await saveEnabledMap(enabledMap);
     await api.storage.local.remove(PENDING_KEY);
@@ -165,7 +236,11 @@ importScripts('modules-config.js', 'capture-bg.js');
 
   // Turns a module off and hands back its site access. Pages that are already open keep running the old script
   // until they reload (modules have no teardown yet), which is why the popup asks you to reload them.
-  async function disableModule(moduleKey) {
+  function disableModule(moduleKey) {
+    return withLock(() => disableModuleInternal(moduleKey));
+  }
+
+  async function disableModuleInternal(moduleKey) {
     const mod = MODULES.find((m) => m.key === moduleKey);
     if (!mod) return { ok: false, error: t('kit_errUnknownModule') };
 
@@ -183,15 +258,20 @@ importScripts('modules-config.js', 'capture-bg.js');
     }
     const origins = mod.origins.filter((origin) => !stillNeeded.has(origin));
     if (origins.length > 0 && api.permissions && api.permissions.remove) {
-      try {
-        await api.permissions.remove({ origins });
-      } catch (_) {}
+      for (const origin of origins) {
+        try {
+          if (await hasOrigins([origin])) await api.permissions.remove({ origins: [origin] });
+        } catch (_) {}
+      }
     }
     return { ok: true, state };
   }
 
   // Keep content scripts in step after install, browser start and any permission change.
-  api.runtime.onInstalled.addListener(() => {
+  // An update may bring new files, so the old registrations go first. A new language redraws the right-click menu.
+  globalThis.SAUDALABS_I18N.onChange(() => syncAllModules());
+  api.runtime.onInstalled.addListener(async () => {
+    try { await api.scripting.unregisterContentScripts(); } catch (_) {}
     syncAllModules();
   });
 
@@ -214,7 +294,7 @@ importScripts('modules-config.js', 'capture-bg.js');
         }
         const mod = MODULES.find((m) => m.key === pendingKey);
         if (!mod) return;
-        if (!(await hasOrigins(mod.origins))) return;
+        if (!(await hasModuleAccess(mod))) return;
         await enableModule(mod.key, tabId);
       } catch (_) {}
     });
@@ -276,4 +356,3 @@ importScripts('modules-config.js', 'capture-bg.js');
   // You reached the end of the service worker. It is allowed to go back to sleep now, and so are you.
 })();
 
-importScripts('gemini-bg.js');

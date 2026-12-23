@@ -14,7 +14,8 @@
   const STORAGE_KEYS = {
     btnHidden: 'ai_ce_btn_hidden',
     kofiDismissed: 'ai_ce_kofi_dismissed',
-    yamlFrontmatter: 'ai_ce_yaml_fm',
+    yamlFrontmatter: 'ai_ce_yaml_on',
+    btnOff: 'ai_ce_btn_off',
     includeThinking: 'ai_ce_include_thinking',
   };
 
@@ -25,11 +26,10 @@
 
   // Translation helper: looks the text up in _locales, falling back to the key itself.
   // Everything the user can read goes through t(), so the same code speaks English and Brazilian Portuguese.
-  const i18nApi = typeof browser !== 'undefined' ? browser : (typeof chrome !== 'undefined' ? chrome : null);
 
   function t(key, ...values) {
     try {
-      const msg = i18nApi && i18nApi.i18n.getMessage(key, values.map(String));
+      const msg = globalThis.SAUDALABS_I18N.getMessage(key, values.map(String));
       if (msg) return msg;
     } catch (_) {}
     return key;
@@ -38,7 +38,7 @@
   // Browser UI language, used for dates and number grouping.
   function uiLocale() {
     try {
-      return i18nApi.i18n.getUILanguage() || 'en-US';
+      return globalThis.SAUDALABS_I18N.getUILanguage() || 'en-US';
     } catch (_) {
       return 'en-US';
     }
@@ -70,6 +70,24 @@
       .toLowerCase()
       .normalize('NFD')
       .replace(/[\u0300-\u036f]/g, '');
+  }
+
+  // Raw timestamp (seconds, ms or ISO string) to ISO 8601, or null.
+  function toIso(val) {
+    if (!val) return null;
+    const d = typeof val === 'number' ? new Date(val > 1e12 ? val : val * 1000) : new Date(val);
+    return Number.isNaN(d.getTime()) ? null : d.toISOString();
+  }
+
+  // A code fence longer than any backtick run inside the text, so content can never break out of it.
+  function fenceFor(text) {
+    const runs = String(text || '').match(/`+/g) || [];
+    const n = Math.max(2, ...runs.map((r) => r.length)) + 1;
+    return '`'.repeat(n);
+  }
+  function fenced(text, lang = '') {
+    const f = fenceFor(text);
+    return `${f}${lang}\n${text}\n${f}`;
   }
 
   // Removes characters Windows refuses in file names and caps the length. Nobody needs a 300-character title.
@@ -136,18 +154,20 @@
     let ops='',y=0,images=[];
     const cp='€\u0000‚ƒ„…†‡ˆ‰Š‹Œ\u0000Ž\u0000\u0000‘’“”•–—˜™š›œ\u0000žŸ';
     const ctx=typeof document!=='undefined' ? document.createElement('canvas').getContext('2d') : null;
+    // Separate canvas for rasterised lines, so resizing it never resets the font used by measure().
+    const ictx=typeof document!=='undefined' ? document.createElement('canvas').getContext('2d') : null;
     function draw(txt,x,top,size,bold=false,color='0.12 0.15 0.23') {
       let hex='';
       for(const c of txt){
         let n=c.codePointAt(0);
         if(n>255 || (n>=128 && n<160)){
           const ix=cp.indexOf(c);
-          if(ix<0 && ctx){
-            const canvas=ctx.canvas;
+          if(ix<0 && ctx && ictx){
+            const canvas=ictx.canvas;
             canvas.width=1530;canvas.height=Math.ceil(size*4.6);
-            ctx.fillStyle='#fff';ctx.fillRect(0,0,canvas.width,canvas.height);
-            ctx.fillStyle='#1f2937';ctx.font=(bold?'bold ':'')+size*3+'px Arial';
-            ctx.fillText(txt,0,size*3.35,1510);
+            ictx.fillStyle='#fff';ictx.fillRect(0,0,canvas.width,canvas.height);
+            ictx.fillStyle='#1f2937';ictx.font=(bold?'bold ':'')+size*3+'px Arial';
+            ictx.fillText(txt,0,size*3.35,1510);
             const bytes=atob(canvas.toDataURL('image/jpeg',0.93).split(',')[1]);
             const ref=add('<< /Type /XObject /Subtype /Image /Width 1530 /Height '+canvas.height+' /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode /Length '+bytes.length+' >>\nstream\n'+bytes+'\nendstream');
             images.push('/I'+ref+' '+ref+' 0 R');
@@ -218,7 +238,8 @@
     const header=n=>new DataView(new ArrayBuffer(n));
     const now=new Date();
     chats.forEach((c,i)=>{
-      const safe=c.title.replace(/[\\/:*?"<>|\x00-\x1f]/g,'_').slice(0,90).trim();
+      let safe=[...String(c.title||'').replace(/[\\/:*?"<>|\x00-\x1f\x7f]/g,'_')].slice(0,80).join('').replace(/[. ]+$/,'').trim()||'chat';
+      if(/^(con|prn|aux|nul|com\d|lpt\d)$/i.test(safe)) safe='_'+safe;
       const name=enc.encode(String(i+1).padStart(4,'0')+' - '+safe+'.'+fmt);
       const single={...c,platform};
       const text=oneFile(single,c.messages,fmt);
@@ -302,6 +323,7 @@
   // The same-origin session APIs: we ask the site for the data it already shows you, using your own login.
   let chatgptAccessToken = null;
   let claudeOrgId = null;
+  let claudeOrgList = [];
 
   // ChatGPT wants a bearer token; the session endpoint hands one out (cached until a 401 says otherwise).
   async function getChatGptToken() {
@@ -349,10 +371,13 @@
       const role = msg.author.role;
       if (role !== 'user' && role !== 'assistant') continue;
       if (msg.metadata && msg.metadata.is_visually_hidden_from_conversation) continue;
+      // Tool calls (python code, web.run searches) are addressed to a tool, not to the user.
+      if (role === 'assistant' && msg.recipient && msg.recipient !== 'all') continue;
 
       const content = msg.content || {};
       const ctype = content.content_type || '';
       let text = '';
+      let plainText = null;
 
       if (ctype === 'thoughts' && Array.isArray(content.thoughts)) {
         if (!withThinking) continue;
@@ -363,14 +388,17 @@
           .trim();
         if (!thoughtTxt) continue;
         text = `<details><summary>Thinking</summary>\n\n${thoughtTxt}\n\n</details>`;
+        plainText = `[THINKING]\n${thoughtTxt}\n[/THINKING]`;
       } else if (ctype === 'reasoning_recap') {
         if (!withThinking || !content.content) continue;
         text = `<details><summary>Thinking</summary>\n\n${String(content.content).trim()}\n\n</details>`;
+        plainText = `[THINKING]\n${String(content.content).trim()}\n[/THINKING]`;
       } else if (Array.isArray(content.parts)) {
         text = content.parts
           .map((p) => {
             if (typeof p === 'string') return p;
             if (p && typeof p === 'object' && typeof p.text === 'string') return p.text;
+            if (p && typeof p === 'object' && p.content_type === 'image_asset_pointer') return '[image]';
             return '';
           })
           .filter(Boolean)
@@ -379,14 +407,18 @@
       } else if (typeof content.text === 'string') {
         text = content.text.trim();
       }
+      // Web-search citation markers live in the private-use area (U+E200..U+E201 wrappers).
+      text = text.replace(/\ue200[^\ue201]*\ue201/g, '').replace(/[\ue200-\ue2ff]/g, '').trim();
       if (!text) continue;
+      if (plainText === null) plainText = text;
+      const time = toIso(msg.create_time);
 
       // Merge consecutive assistant messages if tool calls or thoughts split a single reply
       if (messages.length && messages[messages.length - 1].role === 'assistant' && role === 'assistant') {
         messages[messages.length - 1].markdown += '\n\n' + text;
-        messages[messages.length - 1].plain += '\n\n' + text;
+        messages[messages.length - 1].plain += '\n\n' + plainText;
       } else {
-        messages.push({ role, markdown: text, plain: text });
+        messages.push({ role, markdown: text, plain: plainText, time });
       }
     }
     return messages;
@@ -407,6 +439,8 @@
       id: convId,
       title: (data && data.title) || 'ChatGPT Conversation',
       url: `${location.origin}/c/${convId}`,
+      created: toIso(data && data.create_time),
+      updated: toIso(data && data.update_time),
       messages,
     };
   }
@@ -510,8 +544,11 @@
       const res = await pageFetch('https://claude.ai/api/organizations', { credentials: 'include' });
       if (!res.ok) return null;
       const orgs = await res.json();
-      if (Array.isArray(orgs) && orgs.length > 0 && orgs[0].uuid) {
-        claudeOrgId = orgs[0].uuid;
+      if (Array.isArray(orgs) && orgs.length > 0) {
+        claudeOrgList = orgs.map((o) => o && o.uuid).filter(Boolean);
+        let last = '';
+        try { last = (document.cookie.match(/lastActiveOrg=([0-9a-f-]{36})/i) || [])[1] || ''; } catch (_) {}
+        claudeOrgId = claudeOrgList.includes(last) ? last : claudeOrgList[0] || null;
         return claudeOrgId;
       }
     } catch (_) {}
@@ -551,16 +588,57 @@
     return m ? m[1] : null;
   }
 
+  // Turns one Claude content block into {md, plain} parts. Artifacts are handled honestly:
+  // create/rewrite carry the full content; update only carries an edit (old_str -> new_str), never the full file.
+  function claudeArtifactParts(b) {
+    const a = b && b.input;
+    if (!a || typeof a !== 'object') return null;
+    const label = a.title || a.id || 'artifact';
+    const cmd = a.command || 'create';
+    if ((cmd === 'create' || cmd === 'rewrite') && typeof a.content === 'string' && a.content) {
+      const lang = a.language || '';
+      return {
+        md: `**Artifact: ${label}**${cmd === 'rewrite' ? ' (rewritten)' : ''}\n\n${fenced(a.content, lang)}`,
+        plain: `[ARTIFACT ${label}${cmd === 'rewrite' ? ' (rewritten)' : ''}]\n${a.content}\n[/ARTIFACT]`,
+      };
+    }
+    if (cmd === 'update' && (a.old_str != null || a.new_str != null)) {
+      return {
+        md: `**Artifact: ${label}** (partial edit, the full file is not in this export)\n\n- Replaced:\n\n${fenced(a.old_str || '')}\n\n- With:\n\n${fenced(a.new_str || '')}`,
+        plain: `[ARTIFACT ${label} - partial edit]\nREPLACED:\n${a.old_str || ''}\nWITH:\n${a.new_str || ''}\n[/ARTIFACT]`,
+      };
+    }
+    return null;
+  }
+
+  // Claude's API puts this sentence where a tool ran or a picture was. It is not part of the conversation.
+  const stripClaudePlaceholders = (text) => String(text || '')
+    .replace(/(?:```[^\n]*\n)?[ \t]*This block is not supported on your current device yet\.?[ \t]*(?:\n```)?/g, '')
+    .replace(/\n{3,}/g, '\n\n')
+    .trim();
+
   // Fetches one Claude conversation and flattens it into {role, markdown, plain} messages.
+  // If the first organization answers 403/404 (chat lives in another org), the others are tried.
   async function fetchClaudeConversation(convId, withThinking = false) {
-    const orgId = await getClaudeOrgId();
-    if (!orgId) throw httpError(0);
-    const res = await pageFetch(
-      `https://claude.ai/api/organizations/${encodeURIComponent(orgId)}/chat_conversations/${encodeURIComponent(convId)}?tree=True&rendering_mode=messages`,
-      { credentials: 'include' }
-    );
-    if (!res.ok) throw httpError(res.status);
-    const data = await res.json();
+    const first = await getClaudeOrgId();
+    if (!first) throw httpError(0);
+    const orgs = [first, ...claudeOrgList.filter((o) => o !== first)];
+    let data = null;
+    let lastErr = null;
+    for (const orgId of orgs) {
+      const res = await pageFetch(
+        `https://claude.ai/api/organizations/${encodeURIComponent(orgId)}/chat_conversations/${encodeURIComponent(convId)}?tree=True&rendering_mode=messages`,
+        { credentials: 'include' }
+      );
+      if (res.ok) {
+        data = await res.json();
+        claudeOrgId = orgId;
+        break;
+      }
+      lastErr = httpError(res.status);
+      if (res.status !== 403 && res.status !== 404) throw lastErr;
+    }
+    if (!data) throw lastErr || httpError(0);
     const rawMsgs = selectClaudeBranch(data);
     const messages = [];
 
@@ -579,26 +657,56 @@
               plainParts.push(`[THINKING]\n${th}\n[/THINKING]`);
             }
           } else if (b.type === 'text' && b.text) {
-            const tx = String(b.text).trim();
+            const tx = stripClaudePlaceholders(b.text);
             if (tx) {
               mdParts.push(tx);
               plainParts.push(tx);
+            }
+          } else if (b.type === 'tool_use' && b.name === 'artifacts') {
+            const part = claudeArtifactParts(b);
+            if (part) {
+              mdParts.push(part.md);
+              plainParts.push(part.plain);
             }
           }
         }
       }
       if (!mdParts.length && typeof m.text === 'string' && m.text.trim()) {
-        mdParts.push(m.text.trim());
-        plainParts.push(m.text.trim());
+        const tx = stripClaudePlaceholders(m.text);
+        if (tx) {
+          mdParts.push(tx);
+          plainParts.push(tx);
+        }
+      }
+      // Pictures and files that were sent: the export names them, since their content stays in the chat
+      const sent = new Map();
+      for (const f of [].concat(m.files_v2 || [], m.files || [])) {
+        if (!f || typeof f !== 'object') continue;
+        const name = f.file_name || f.name || '';
+        const isImage = /image/i.test(f.file_kind || '') || /\.(png|jpe?g|webp|gif|heic)$/i.test(name);
+        sent.set(f.file_uuid || f.uuid || name, `[${isImage ? 'image' : 'file'}${name ? `: ${name}` : ''}]`);
+      }
+      if (sent.size) {
+        mdParts.unshift([...sent.values()].join('\n'));
+        plainParts.unshift([...sent.values()].join('\n'));
+      }
+      for (const att of Array.isArray(m.attachments) ? m.attachments : []) {
+        if (att && typeof att.extracted_content === 'string' && att.extracted_content.trim()) {
+          const name = att.file_name || 'attachment';
+          mdParts.push(`**Attachment: ${name}**\n\n${fenced(att.extracted_content.trim())}`);
+          plainParts.push(`[ATTACHMENT ${name}]\n${att.extracted_content.trim()}\n[/ATTACHMENT]`);
+        }
       }
       if (!mdParts.length) continue;
-      messages.push({ role, markdown: mdParts.join('\n\n'), plain: plainParts.join('\n\n') });
+      messages.push({ role, markdown: mdParts.join('\n\n'), plain: plainParts.join('\n\n'), time: toIso(m.created_at) });
     }
 
     return {
       id: convId,
       title: (data && data.name) || 'Claude Conversation',
       url: `https://claude.ai/chat/${convId}`,
+      created: toIso(data && data.created_at),
+      updated: toIso(data && data.updated_at),
       messages,
     };
   }
@@ -926,6 +1034,21 @@
     return text;
   }
 
+  // "[image]" for each picture and "[file: name]" for each document sent with a Gemini message.
+  function geminiAttachments(node) {
+    const marks = [];
+    queryAllDeep('img', node).nodes.forEach((img) => {
+      const src = img.currentSrc || img.src || '';
+      if (/\.svg|gstatic\.com|profile/i.test(src) || (img.width && img.width < 32)) return; // icons
+      marks.push('[image]');
+    });
+    queryAllDeep('.new-file-name, .file-name, [data-test-id*="file-name"]', node).nodes.forEach((n) => {
+      const mark = `[file: ${(n.textContent || '').trim()}]`;
+      if (mark !== '[file: ]' && !marks.includes(mark)) marks.push(mark);
+    });
+    return marks.join('\n');
+  }
+
   function extractGeminiDom(withThinking = includeThinking) {
     const titleEl = document.querySelector('.conversation-title, [data-test-id="conversation-title"], h1[class*="title"]');
     const title = (
@@ -965,12 +1088,20 @@
       let plain = '';
 
       if (role === 'user') {
-        const target = node.querySelector('.query-text, user-query-content, .user-query-bubble-with-background, .user-query-bubble-container') || node;
+        // A message with a picture has extra boxes around it, so take the first box that really has text.
+        const boxes = ['.query-text', '.user-query-bubble-with-background', '.user-query-bubble-container', 'user-query-content']
+          .map((sel) => node.querySelector(sel)).filter(Boolean);
+        const target = boxes.find((n) => cleanGeminiPlain(n)) || node;
         markdown = domToMarkdown(target);
         plain = cleanGeminiPlain(target);
         const fixedPlain = cleanGeminiPrompt(plain);
         if (fixedPlain !== plain) { plain = fixedPlain; markdown = fixedPlain; }
         else markdown = cleanGeminiPrompt(markdown);
+        const attached = geminiAttachments(node);
+        if (attached) {
+          markdown = attached + (markdown ? '\n\n' + markdown : '');
+          plain = attached + (plain ? '\n\n' + plain : '');
+        }
       } else {
         const bodyMatches = filterTopLevel(
           Array.from(node.querySelectorAll(GEMINI_MODEL_BODY_SEL)).filter((n) => !n.closest(GEMINI_SUMMARY_SEL))
@@ -1082,6 +1213,7 @@
       role: m.role,
       markdown: m.markdown,
       plain: m.plain,
+      time: m.time || null,
       searchText: normalizeSearch(m.plain),
     }));
 
@@ -1090,12 +1222,22 @@
       title: (res && res.title) || `${platform.name} Conversation`,
       url: location.href,
       exportedAt: new Date().toISOString(),
+      created: (res && res.created) || null,
+      updated: (res && res.updated) || null,
       messages,
     };
   }
 
   // ---------- Formatters (MD / TXT / JSON / Printable HTML + Batch) ----------
   // Formatters. English labels in the files are deliberate: they are file formats, and existing exports should keep matching.
+  // "2026-12-22 17:14" in your own time zone, or nothing when the site does not tell us (Gemini).
+  function messageTime(m) {
+    const d = m.time ? new Date(m.time) : null;
+    if (!d || isNaN(d)) return '';
+    const two = (n) => String(n).padStart(2, '0');
+    return ` · ${d.getFullYear()}-${two(d.getMonth() + 1)}-${two(d.getDate())} ${two(d.getHours())}:${two(d.getMinutes())}`;
+  }
+
   function formatMarkdownExport(conv, msgs, withFrontmatter) {
     const lines = [];
     if (withFrontmatter) {
@@ -1103,13 +1245,15 @@
       lines.push('title: '+JSON.stringify(conv.title));
       lines.push(`platform: ${conv.platform.name}`);
       lines.push(`url: ${conv.url}`);
+      if (conv.created) lines.push(`created: ${conv.created}`);
+      if (conv.updated) lines.push(`updated: ${conv.updated}`);
       lines.push(`exported_at: ${conv.exportedAt}`);
       lines.push(`messages: ${msgs.length}`);
       lines.push('---', '');
     }
     lines.push(`# ${conv.title}`, '', `- **Platform:** ${conv.platform.name}`, `- **Source:** ${conv.url}`, `- **Exported:** ${conv.exportedAt.slice(0, 10)}`, '', '---', '');
     for (const m of msgs) {
-      lines.push(m.role === 'user' ? '## User' : `## ${conv.platform.name}`, '', m.markdown, '', '---', '');
+      lines.push(`## ${m.role === 'user' ? 'User' : conv.platform.name}${messageTime(m)}`, '', m.markdown, '', '---', '');
     }
     return lines.join('\n');
   }
@@ -1124,7 +1268,7 @@
       '',
     ];
     for (const m of msgs) {
-      blocks.push(`[${m.role === 'user' ? 'USER' : conv.platform.name.toUpperCase()}]`, m.plain, '', '----------------------------------------', '');
+      blocks.push(`[${m.role === 'user' ? 'USER' : conv.platform.name.toUpperCase()}]${messageTime(m)}`, m.plain, '', '----------------------------------------', '');
     }
     return blocks.join('\n');
   }
@@ -1137,12 +1281,44 @@
         platform: conv.platform.name,
         url: conv.url,
         exportedAt: conv.exportedAt,
+        ...(conv.created ? { created: conv.created } : {}),
+        ...(conv.updated ? { updated: conv.updated } : {}),
         messageCount: msgs.length,
-        messages: msgs.map(({ index, role, markdown, plain }) => ({ index, role, markdown, plain })),
+        messages: msgs.map(({ index, role, markdown, plain, time }) => ({ index, role, markdown, plain, ...(time ? { time } : {}) })),
       },
       null,
       2
     );
+  }
+
+  // Tiny, safe Markdown renderer for the HTML export: everything is escaped FIRST, then only
+  // fenced code, inline code, bold and http(s) links are re-introduced. No raw HTML ever passes through.
+  function renderMarkdownSafe(md) {
+    const out = [];
+    const lines = String(md || '').replace(/\r\n/g, '\n').split('\n');
+    const inline = (t) => {
+      let h = escapeHtml(t);
+      h = h.replace(/`([^`\n]+)`/g, '<code>$1</code>');
+      h = h.replace(/\*\*([^*\n]+)\*\*/g, '<strong>$1</strong>');
+      h = h.replace(/\[([^\]\n]+)\]\((https?:\/\/[^\s)"<>]+)\)/g, '<a href="$2" rel="noopener noreferrer">$1</a>');
+      return h;
+    };
+    let i = 0;
+    while (i < lines.length) {
+      const open = /^(`{3,})(.*)$/.exec(lines[i]);
+      if (open) {
+        const fence = open[1];
+        const buf = [];
+        i++;
+        while (i < lines.length && !(lines[i].startsWith(fence) && lines[i].trim() === fence)) { buf.push(lines[i]); i++; }
+        i++;
+        out.push('<pre><code>' + escapeHtml(buf.join('\n')) + '</code></pre>');
+        continue;
+      }
+      out.push(inline(lines[i]) + '\n');
+      i++;
+    }
+    return out.join('');
   }
 
   // A self-contained HTML page. Press Ctrl+P and the browser does the PDF part for you.
@@ -1151,15 +1327,15 @@
       .map((m) => {
         const isUser = m.role === 'user';
         const roleLabel = isUser ? 'User' : conv.platform.name;
-        const body = escapeHtml(m.markdown).replace(/\n/g, '<br>');
-        return `<section class="msg ${isUser ? 'user' : 'assistant'}"><div class="role">${escapeHtml(roleLabel)}</div><div class="content">${body}</div></section>`;
+        const body = renderMarkdownSafe(m.markdown);
+        return `<section class="msg ${isUser ? 'user' : 'assistant'}"><div class="role">${escapeHtml(roleLabel + messageTime(m))}</div><div class="content">${body}</div></section>`;
       })
       .join('\n');
 
     return `<!doctype html>
-<html lang="en"><head><meta charset="utf-8"><title>${escapeHtml(conv.title)}</title>
+<html lang="en"><head><meta charset="utf-8"><meta name="color-scheme" content="light dark"><title>${escapeHtml(conv.title)}</title>
 <style>
-  body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; max-width: 820px; margin: 32px auto; padding: 0 20px; color: #181c24; line-height: 1.6; }
+  body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; max-width: 820px; margin: 32px auto; padding: 0 20px; color: #181c24; background: #fff; line-height: 1.6; }
   header { border-bottom: 2px solid #e5e7eb; padding-bottom: 14px; margin-bottom: 22px; }
   h1 { margin: 0 0 6px; font-size: 22px; }
   .meta { font-size: 13px; color: #5b6474; }
@@ -1167,8 +1343,23 @@
   .msg.user { background: #f8fafc; border-left: 4px solid #2563eb; }
   .msg.assistant { background: #fff; border-left: 4px solid ${conv.platform.color}; }
   .role { font-size: 11.5px; font-weight: 700; text-transform: uppercase; color: #475569; margin-bottom: 6px; }
-  .content { font-size: 14px; word-break: break-word; }
-  @media print { body { margin: 0; } .msg { break-inside: avoid; } }
+  .content { font-size: 14px; word-break: break-word; white-space: pre-wrap; }
+  .content pre { white-space: pre; overflow-x: auto; background: #f1f5f9; border-radius: 8px; padding: 10px 12px; margin: 8px 0; font-size: 12.5px; }
+  .content code { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
+  .content :not(pre) > code { background: #eef2f7; border-radius: 4px; padding: 1px 4px; }
+  .content a { color: #2563eb; }
+  @media (prefers-color-scheme: dark) {
+    body { background: #14161c; color: #e5e7eb; }
+    header { border-bottom-color: #2d3340; }
+    .meta, .role { color: #9aa4b5; }
+    .msg { border-color: #2d3340; }
+    .msg.user { background: #1a1f2b; }
+    .msg.assistant { background: #14161c; }
+    .content pre { background: #0d0f14; }
+    .content :not(pre) > code { background: #232836; }
+    .content a { color: #8ab4ff; }
+  }
+  @media print { body { margin: 0; background: #fff; color: #181c24; } .msg { break-inside: avoid; } }
 </style></head><body>
   <header><h1>${escapeHtml(conv.title)}</h1><div class="meta">${escapeHtml(conv.platform.name)} · Exported ${escapeHtml(conv.exportedAt.slice(0, 10))} · ${escapeHtml(conv.url)}</div></header>
   ${itemsHtml}
@@ -1539,11 +1730,54 @@
       appearance: none; border: none; background: transparent; color: #7b8498;
       font-size: 13px; cursor: pointer; padding: 3px 5px;
     }
+    .ai-ce-kit-note { display: block; font-size: 12px; margin-bottom: 6px; color: inherit; opacity: 0.8; }
     .ai-ce-footer-mini {
       display: flex; align-items: center; justify-content: space-between;
       font-size: 11.5px; color: #6b7486; gap: 10px; flex-wrap: wrap;
     }
     .ai-ce-footer-mini a { color: #1d8ec2; text-decoration: none; font-weight: 600; }
+
+    /* Dark theme: applied when the page itself is dark (see pageIsDark) */
+    #ai-ce-backdrop[data-theme="dark"] { color-scheme: dark; background: rgba(0, 0, 0, 0.78); }
+    [data-theme="dark"] #ai-ce-modal { background: #14161c; color: #e5e7eb; border-color: rgba(255,255,255,0.1); }
+    [data-theme="dark"] .ai-ce-header, [data-theme="dark"] .ai-ce-bar, [data-theme="dark"] .ai-ce-footer { background: #1a1d26; border-color: #2d3340; }
+    [data-theme="dark"] .ai-ce-title { color: #f3f4f6; }
+    [data-theme="dark"] .ai-ce-tabs, [data-theme="dark"] .ai-ce-modes { background: #232836; }
+    [data-theme="dark"] .ai-ce-tab { color: #c7cedb; }
+    [data-theme="dark"] .ai-ce-tab:hover:not(.active) { background: rgba(129, 140, 248, 0.18); color: #e0e7ff; }
+    [data-theme="dark"] .ai-ce-tab.ai-ce-tab-batch:not(.active) { background: #262c44; border-color: #3b4472; color: #c7d2fe; }
+    [data-theme="dark"] .ai-ce-select, [data-theme="dark"] #ai-ce-modal .ai-ce-qty, [data-theme="dark"] .ai-ce-search,
+    [data-theme="dark"] .ai-ce-btn, [data-theme="dark"] .ai-ce-close, [data-theme="dark"] .ai-ce-msg-copy, [data-theme="dark"] .ai-ce-chat-open {
+      background: #232836; color: #e5e7eb; border-color: #3a4152;
+    }
+    [data-theme="dark"] .ai-ce-btn:hover:not(:disabled), [data-theme="dark"] .ai-ce-close:hover { background: #2d3446; color: #fff; }
+    [data-theme="dark"] .ai-ce-btn-primary { background: #4f46e5; border-color: #4f46e5; color: #fff; }
+    [data-theme="dark"] .ai-ce-btn-danger { background: #ef4444; border-color: #ef4444; color: #fff; }
+    [data-theme="dark"] .ai-ce-search:focus { background: #1a1d26; }
+    [data-theme="dark"] .ai-ce-check, [data-theme="dark"] #ai-ce-modal .ai-ce-field { color: #c7cedb; }
+    [data-theme="dark"] .ai-ce-modes .ai-ce-btn { background: transparent; color: #c7cedb; }
+    [data-theme="dark"] .ai-ce-modes .ai-ce-pair.active, [data-theme="dark"] .ai-ce-modes>.ai-ce-btn[aria-pressed="true"] { background: #14161c; color: #c7d2fe; }
+    [data-theme="dark"] .ai-ce-pair.active button { color: #c7d2fe; }
+    [data-theme="dark"] #ai-ce-modal .ai-ce-download { border-top-color: #2d3340; }
+    [data-theme="dark"] #ai-ce-modal .ai-ce-note { background: #1e2438; color: #c7d2fe; }
+    [data-theme="dark"] #ai-ce-modal .ai-ce-reset, [data-theme="dark"] #ai-ce-modal .ai-ce-save-again { color: #a5b4fc; background: transparent; }
+    [data-theme="dark"] .ai-ce-help-strip { background: #1a1d26; border-color: #2d3340; color: #aab3c5; }
+    [data-theme="dark"] .ai-ce-help-strip strong { color: #f3f4f6; }
+    [data-theme="dark"] .ai-ce-empty { color: #9aa4b5; }
+    [data-theme="dark"] .ai-ce-msg, [data-theme="dark"] .ai-ce-chat-row { background: #1a1d26; border-color: #2d3340; }
+    [data-theme="dark"] .ai-ce-msg.user { background: #1c2230; }
+    [data-theme="dark"] .ai-ce-role, [data-theme="dark"] .ai-ce-chat-date { color: #9aa4b5; }
+    [data-theme="dark"] .ai-ce-msg-text { color: #e5e7eb; }
+    [data-theme="dark"] .ai-ce-chat-title { color: #f3f4f6; }
+    [data-theme="dark"] .ai-ce-chat-row:hover { background: #20263a; border-color: #3b4472; }
+    [data-theme="dark"] .ai-ce-chat-row.checked { background: #262c44; border-color: #6366f1; }
+    [data-theme="dark"] .ai-ce-proj-tag { background: #262c44; color: #c7d2fe; }
+    [data-theme="dark"] .ai-ce-kofi-card { background: #17232b; border-color: #25404f; }
+    [data-theme="dark"] .ai-ce-kofi-text { color: #b8c2d0; }
+    [data-theme="dark"] .ai-ce-kofi-title { color: #f3f4f6; }
+    [data-theme="dark"] .ai-ce-footer-mini { color: #9aa4b5; }
+    [data-theme="dark"] .ai-ce-num-wrap { background: #232836; border-color: #3a4152; color: #c7cedb; }
+    #ai-ce-modal :focus-visible { outline: 2px solid #818cf8; outline-offset: 2px; }
   `;
 
   // Adds the stylesheet to the page once.
@@ -1565,7 +1799,8 @@
   let includeAssistant = true;
   let withFrontmatter = readPref(STORAGE_KEYS.yamlFrontmatter, true);
   let includeThinking = readPref(STORAGE_KEYS.includeThinking, false);
-  let btnHidden = readPref(STORAGE_KEYS.btnHidden, false);
+  let btnHidden = readPref(STORAGE_KEYS.btnHidden, false); // shrunk to a small tab at the edge
+  let btnOff = readPref(STORAGE_KEYS.btnOff, false); // no button on the page at all; the toolbar icon still works
   let kofiDismissed = readPref(STORAGE_KEYS.kofiDismissed, false);
 
   // Batch All Chats state
@@ -1636,16 +1871,14 @@
   }
 
   // The floating pill shown when the native placement can't find a spot. It can collapse into a small edge tab.
-  function updateVisibility(b) {
-    if(!b) return;
-    b.textContent=btnHidden?gemText('Mostrar botão','Show button'):gemText('Ocultar botão','Hide button');
-    b.title=gemText('Botão Exportar chat neste site. Use o ícone da extensão para voltar.','Export chat button on this site. Reopen via the extension icon.');
-  }
-  function setLauncherHidden(value) {
-    btnHidden=value;writePref(STORAGE_KEYS.btnHidden,value);
-    for(const id of ['ai-ce-site-hide','ai-ce-header-btn','ai-ce-sidebar-btn'])document.getElementById(id)?.remove();
-    updateVisibility(document.getElementById('ai-ce-visibility'));
-    renderLauncher();syncPlacement();
+  function setLauncher(hidden, off = false) {
+    btnHidden = hidden;
+    btnOff = off;
+    writePref(STORAGE_KEYS.btnHidden, hidden);
+    writePref(STORAGE_KEYS.btnOff, off);
+    for (const id of ['ai-ce-site-hide', 'ai-ce-header-btn', 'ai-ce-sidebar-btn']) document.getElementById(id)?.remove();
+    renderLauncher();
+    syncPlacement();
   }
   function renderLauncher() {
     if (!launcher) return;
@@ -1655,9 +1888,7 @@
       const tab = el('button', 'ai-ce-tab-btn', t('ai_launcher_tab'));
       tab.type = 'button';
       tab.onclick = () => {
-        btnHidden = false;
-        writePref(STORAGE_KEYS.btnHidden, false);
-        renderLauncher();
+        setLauncher(false);
         openModal('current');
       };
       launcher.appendChild(tab);
@@ -1667,11 +1898,13 @@
     const openBtn = el('button', 'ai-ce-open-btn', t('ai_export_chat'));
     openBtn.type = 'button';
     openBtn.onclick = () => openModal('current');
-    const hideBtn = el('button', 'ai-ce-hide-btn', '×');
+    const hideBtn = el('button', 'ai-ce-hide-btn', '›');
     hideBtn.type = 'button';
+    hideBtn.title = gemText('Reduzir o botão', 'Shrink the button');
+    hideBtn.setAttribute('aria-label', hideBtn.title);
     hideBtn.onclick = (e) => {
       e.stopPropagation();
-      setLauncherHidden(true);
+      setLauncher(true);
     };
     pill.append(openBtn, hideBtn);
     launcher.appendChild(pill);
@@ -1681,6 +1914,22 @@
   function renderFooter() {
     if (!footerArea) return;
     footerArea.replaceChildren();
+    // Inside the 5-in-1 kit this text exists; there, advertising the kit would be silly.
+    if (t('kit_subtitle') === 'kit_subtitle') {
+      const kit = el('a', 'ai-ce-kit-note', t('ai_kit_note'));
+      kit.href = KOFI_URL;
+      kit.target = '_blank';
+      kit.rel = 'noopener noreferrer';
+      footerArea.appendChild(kit);
+    }
+    const toggle = el('label', 'ai-ce-check ai-ce-show-btn');
+    toggle.title = gemText('Desligado, a extensão abre só pelo ícone na barra do navegador.', 'When off, the extension opens only from its icon in the browser toolbar.');
+    const box = el('input');
+    box.type = 'checkbox';
+    box.checked = !btnOff;
+    box.onchange = () => setLauncher(false, !box.checked);
+    toggle.append(box, document.createTextNode(gemText('Mostrar botão na página', 'Show button on the page')));
+    toggle.append(globalThis.SAUDALABS_I18N.picker());
     if (!kofiDismissed) {
       const card = el('div', 'ai-ce-kofi-card');
       const textBox = el('div', 'ai-ce-kofi-text');
@@ -1700,7 +1949,7 @@
       };
       actions.append(link, dismiss);
       card.append(textBox, actions);
-      footerArea.appendChild(card);
+      footerArea.append(card, toggle);
     } else {
       const mini = el('div', 'ai-ce-footer-mini');
       mini.appendChild(el('span', '', t('ai_footer_local')));
@@ -1708,16 +1957,17 @@
       supportLink.href = KOFI_URL;
       supportLink.target = '_blank';
       supportLink.rel = 'noopener noreferrer';
-      mini.appendChild(supportLink);
+      mini.append(supportLink, toggle);
       footerArea.appendChild(mini);
     }
   }
 
   // Briefly swaps a button's label (Saved, Copied...) and puts it back.
   function flashButton(btn, label) {
-    const orig = btn.textContent;
+    if (btn.dataset.orig === undefined) btn.dataset.orig = btn.textContent;
     btn.textContent = label;
-    setTimeout(() => { btn.textContent = orig; }, 1300);
+    clearTimeout(btn._flashTimer);
+    btn._flashTimer = setTimeout(() => { btn.textContent = btn.dataset.orig; delete btn.dataset.orig; }, 1300);
   }
 
   // Builds the toolbar of the 'Current Chat' tab; the message list is drawn by renderCurrentMessages.
@@ -1984,7 +2234,7 @@
   if(location.hostname==='gemini.google.com') gemApi.runtime.onMessage.addListener((msg,sender,respond)=>{
     if(msg?.type!=='SAUDA_GEMINI_READ' || sender.id!==gemApi.runtime.id) return;
     if(msg.helper && !document.getElementById('ai-ce-helper-status')){
-      const note=el('div','',gemText('SaudaLabs · Exportação do Gemini em andamento. Esta janela troca de chat automaticamente.','SaudaLabs · Gemini export running. This window switches chats automatically.'));
+      const note=el('div','',gemText('SaudaLabs · Lendo seus chats. Esta janela troca de chat sozinha e fecha no fim.','SaudaLabs · Reading your chats. This window switches chats by itself and closes at the end.'));
       note.id='ai-ce-helper-status';
       note.style.cssText='position:fixed;bottom:12px;left:12px;max-width:85vw;z-index:2147483647;pointer-events:none;padding:9px 13px;border-radius:9px;background:#353090;color:white;font:600 12px/1.4 system-ui';
       document.body.appendChild(note);
@@ -2006,7 +2256,7 @@
       port.onDisconnect.addListener(()=>{if(port===gemConnection) closeGemSession();});
       port.onMessage.addListener(data=>{
         if(data.progress) {
-          batchStatus=(data.progress==='verification'?gemText('Verifique a janela do Google.','Check the Google window.'):gemText('Janela auxiliar ativa.','Helper window active.'))+' '+batchProgress;
+          batchStatus=(data.progress==='verification'?gemText('Verifique a janela do Google.','Check the Google window.'):gemText('Lendo na janela pequena.','Reading in the small window.'))+' '+batchProgress;
           if(activeTab==='all') defaultHelpText();
           return;
         }
@@ -2458,8 +2708,8 @@
     bar.appendChild(options);
     if(platform.id==='gemini') {
       const notice=el('div','ai-ce-note',L(
-        'O SaudaLabs abre abas temporárias e pode usar uma janela do Gemini para ler os chats. Deixe a aba original aberta. Se o Google pedir verificação, conclua-a na janela auxiliar.',
-        'SaudaLabs opens temporary tabs and may use a Gemini window to read chats. Keep the original tab open. If Google asks for verification, complete it in the helper window.'));
+        'Uma janela pequena vai abrir, passar pelos chats e fechar sozinha: o Gemini só mostra um chat quando ele está na tela. Deixe a janela e esta aba abertas. Se o Google pedir verificação, conclua na janela pequena.',
+        'A small window will open, go through the chats and close by itself: Gemini only loads a chat that is on screen. Keep that window and this tab open. If Google asks for verification, complete it in the small window.'));
       notice.setAttribute('role','note');bar.appendChild(notice);
     }
     controlsBar.appendChild(bar);
@@ -2578,12 +2828,17 @@
   }
 
   // Re-reads the open conversation and redraws (never lets an exception hang the loading state).
+  let loadSeq = 0;
   async function loadCurrentChat() {
+    const mySeq = ++loadSeq;
     isLoadingCurrent = true;
     renderCurrentMessages();
     try {
-      convData = await extractCurrentConversation();
+      const fresh = await extractCurrentConversation();
+      if (mySeq !== loadSeq) return; // a newer load started; let it win
+      convData = fresh;
     } catch (err) {
+      if (mySeq !== loadSeq) return;
       const platform = detectPlatform();
       convData = {
         platform,
@@ -2594,8 +2849,29 @@
       };
       setHelp(t('ai_err_extract_title'), (err && err.message) ? err.message : t('ai_err_extract_body'));
     } finally {
-      isLoadingCurrent = false;
-      renderCurrentMessages();
+      if (mySeq === loadSeq) {
+        isLoadingCurrent = false;
+        renderCurrentMessages();
+      }
+    }
+  }
+
+  // True when the host page is showing a dark theme (class/attribute hints, then background luminance, then OS setting).
+  function pageIsDark() {
+    try {
+      const root = document.documentElement;
+      const hint = ((root.className || '') + ' ' + (root.getAttribute('data-theme') || '') + ' ' + (root.getAttribute('data-mode') || '') + ' ' + ((document.body && document.body.className) || '')).toLowerCase();
+      if (/\bdark\b/.test(hint)) return true;
+      if (/\blight\b/.test(hint)) return false;
+      for (const node of [document.body, root]) {
+        const m = /rgba?\((\d+),\s*(\d+),\s*(\d+)(?:,\s*([\d.]+))?\)/.exec(getComputedStyle(node).backgroundColor || '');
+        if (m && (m[4] === undefined || parseFloat(m[4]) > 0.5)) {
+          return (0.2126 * m[1] + 0.7152 * m[2] + 0.0722 * m[3]) < 128;
+        }
+      }
+      return !!(window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches);
+    } catch (_) {
+      return false;
     }
   }
 
@@ -2610,6 +2886,8 @@
     modal.id = 'ai-ce-modal';
     modal.setAttribute('role', 'dialog');
     modal.setAttribute('aria-modal', 'true');
+    modal.setAttribute('aria-labelledby', 'ai-ce-title');
+    modal.tabIndex = -1;
 
     const header = el('div', 'ai-ce-header');
     const headLeft = el('div', 'ai-ce-head-left');
@@ -2617,6 +2895,7 @@
     badgeEl = el('span', 'ai-ce-badge', platform.name);
     badgeEl.style.background = platform.color;
     titleEl = el('h2', 'ai-ce-title', 'AI Chat Exporter');
+    titleEl.id = 'ai-ce-title';
     headLeft.append(badgeEl, titleEl);
 
     const tabs = el('div', 'ai-ce-tabs');
@@ -2635,13 +2914,10 @@
 
     const closeBtn = el('button', 'ai-ce-close', '✕');
     closeBtn.type = 'button';
+    closeBtn.setAttribute('aria-label', gemText('Fechar', 'Close'));
     closeBtn.onclick = () => closeModal();
 
-    const visibility=el('button','ai-ce-btn');
-    visibility.type='button';visibility.id='ai-ce-visibility';
-    visibility.onclick=()=>setLauncherHidden(!btnHidden);
-    header.append(headLeft,tabs,visibility,closeBtn);
-    updateVisibility(visibility);
+    header.append(headLeft,tabs,closeBtn);
 
     controlsBar = el('div', 'ai-ce-bar');
     helpStrip = el('div', 'ai-ce-help-strip');
@@ -2652,17 +2928,37 @@
     backdrop.appendChild(modal);
     document.body.appendChild(backdrop);
 
+    // Esc closes (unless it is dismissing an open dropdown); Tab stays inside the dialog.
     document.addEventListener('keydown', (e) => {
-      if (e.key === 'Escape' && backdrop.classList.contains('ai-ce-open')) closeModal();
-    });
+      if (!modal.isConnected || !backdrop.classList.contains('ai-ce-open')) return;
+      if (e.key === 'Escape') {
+        if (e.defaultPrevented) return;
+        e.stopPropagation();
+        closeModal();
+        return;
+      }
+      if (e.key !== 'Tab') return;
+      const focusables = Array.from(modal.querySelectorAll('button, a[href], input, select, textarea, [tabindex]:not([tabindex="-1"])'))
+        .filter((n) => !n.disabled && !n.hidden && n.getClientRects().length);
+      if (!focusables.length) { e.preventDefault(); modal.focus(); return; }
+      const first = focusables[0], last = focusables[focusables.length - 1];
+      const active = backdrop.contains(document.activeElement) ? document.activeElement : null;
+      if (!active || (e.shiftKey && (active === first || active === modal))) { e.preventDefault(); last.focus(); }
+      else if (!e.shiftKey && active === last) { e.preventDefault(); first.focus(); }
+    }, true);
 
     renderFooter();
   }
 
   // Shows the dialog on the requested tab.
+  let prevFocus = null;
   function openModal(initialTab = 'current') {
     buildModal();
+    if (!backdrop.classList.contains('ai-ce-open')) prevFocus = document.activeElement;
+    backdrop.dataset.theme = pageIsDark() ? 'dark' : 'light';
     backdrop.classList.add('ai-ce-open');
+    const dlg = document.getElementById('ai-ce-modal');
+    if (dlg) dlg.focus({ preventScroll: true });
     if(isBatchExporting || isLoadingChats) initialTab='all';
     switchTab(initialTab);
     if (initialTab === 'current') {
@@ -2674,7 +2970,11 @@
   function closeModal() {
     cancelLookup();
 
-    if (backdrop) backdrop.classList.remove('ai-ce-open');
+    if (backdrop && backdrop.classList.contains('ai-ce-open')) {
+      backdrop.classList.remove('ai-ce-open');
+      try { if (prevFocus && prevFocus.isConnected) prevFocus.focus({ preventScroll: true }); } catch (_) {}
+      prevFocus = null;
+    }
   }
 
   // ---------- Native Placement (ChatGPT Top-Right, Claude Top-Right + Left Sidebar!) ----------
@@ -2788,6 +3088,7 @@
       const triggerId = menu.getAttribute('aria-labelledby');
       const trigger = triggerId ? document.getElementById(triggerId) : null;
       if (trigger && trigger.closest('nav, aside')) return;
+      if (!trigger && menu.closest('nav, aside')) return;
       const rows = Array.from(menu.querySelectorAll('[role="menuitem"]'));
       const looksRight = rows.length
         ? rows.some((r) => /\b(share|rename|archive|delete|pin|compartilhar|renomear|arquivar|excluir|fixar)\b/i.test(r.textContent || ''))
@@ -2808,20 +3109,27 @@
   }
 
   // Single-page apps rebuild their header whenever they feel like it, so we keep checking where our buttons are.
+  // Sites sometimes rebuild the whole page and sweep our pieces away with it. Put back what is missing.
+  function stayOnPage() {
+    injectStyles();
+    for (const node of [launcher, backdrop]) if (node && !node.isConnected) document.body.appendChild(node);
+  }
+
   function syncPlacement() {
     if (document.hidden) return;
-    if(btnHidden) {
-      launcher?.classList.remove('ai-ce-visible');
+    stayOnPage();
+    if(btnHidden || btnOff || detectPlatform().id === 'unknown') {
+      launcher?.classList.toggle('ai-ce-visible', btnHidden && !btnOff && detectPlatform().id !== 'unknown');
       return;
     }
     const headerOk = mountHeaderExportButton();
     const top=document.getElementById('ai-ce-header-btn');
     if(top && !document.getElementById('ai-ce-site-hide')) {
-      const hide=el('button','','×');
+      const hide=el('button','','›');
       hide.id='ai-ce-site-hide';hide.type='button';
-      hide.title=gemText('Ocultar Exportar chat neste site. Reabra pelo ícone da extensão.','Hide Export chat on this site. Reopen with the extension icon.');
+      hide.title=gemText('Reduzir o botão','Shrink the button');
       hide.setAttribute('aria-label',hide.title);
-      hide.onclick=e=>{e.stopPropagation();setLauncherHidden(true);};
+      hide.onclick=e=>{e.stopPropagation();setLauncher(true);};
       top.after(hide);
     }
     const sidebarOk = mountClaudeSidebarButton();
@@ -2835,11 +3143,23 @@
     const api = typeof chrome !== 'undefined' ? chrome : (typeof browser !== 'undefined' ? browser : null);
     if (!api || !api.runtime || !api.runtime.onMessage) return;
     api.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
-      if (!msg || msg.type !== 'SAUDALABS_AI_OPEN') return undefined;
+      if (!msg || msg.type !== 'SAUDALABS_AI_OPEN') return false;
       openModal('current');
       sendResponse({ opened: true });
       return false;
     });
+  }
+
+  // Another language was chosen: take our pieces down and build them again in it.
+  function changeLanguage() {
+    if (!launcher || isBatchExporting) return;
+    const wasOpen = backdrop && backdrop.classList.contains('ai-ce-open');
+    if (backdrop) backdrop.remove();
+    backdrop = null;
+    for (const id of ['ai-ce-site-hide', 'ai-ce-header-btn', 'ai-ce-sidebar-btn']) document.getElementById(id)?.remove();
+    renderLauncher();
+    syncPlacement();
+    if (wasOpen) openModal(activeTab);
   }
 
   // Start-up: styles, floating pill, listeners, and the periodic placement check (skipped while the tab is hidden).
@@ -2851,6 +3171,7 @@
     renderLauncher();
     registerToolbarListener();
     syncPlacement();
+    globalThis.SAUDALABS_I18N.onChange(changeLanguage);
 
     // A chat that is being written changes the page hundreds of times per second. Looking for
     // menus eight times per second is plenty: nobody opens them faster than that. Please do not try.

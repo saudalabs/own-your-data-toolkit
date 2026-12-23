@@ -22,6 +22,7 @@
   // localStorage keys for the two remembered choices (button hidden, support card dismissed).
   const STORAGE_KEYS = {
     btnHidden: 'ig_tp_btn_hidden',
+    btnOff: 'ig_tp_btn_off',
     kofiDismissed: 'ig_tp_kofi_dismissed',
   };
 
@@ -48,24 +49,21 @@
   const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
   // ---------- Translations ----------
-  // Translations come from _locales; Firefox exposes `browser`, Chromium exposes `chrome`
-  const i18nApi = (typeof browser !== 'undefined' && browser.i18n) ? browser.i18n
-    : (typeof chrome !== 'undefined' && chrome.i18n) ? chrome.i18n
-    : null;
+  // Texts come from _locales, in the browser's language or in the one chosen in the footer (idioma.js)
+  const i18nApi = globalThis.SAUDALABS_I18N;
 
   // t('key', a, b) -> translated text with $1, $2 filled in (falls back to the key itself)
   function t(key, ...values) {
-    const msg = i18nApi ? i18nApi.getMessage(key, values.map(String)) : '';
-    return msg || key;
+    return i18nApi.getMessage(key, values.map(String)) || key;
   }
 
   // Locale used to display numbers and dates (exports keep ISO dates)
-  const UI_LOCALE = (() => {
+  const uiLocale = () => {
     try {
-      const lang = i18nApi && i18nApi.getUILanguage();
+      const lang = i18nApi.getUILanguage();
       return lang && Intl.NumberFormat.supportedLocalesOf(lang).length ? lang : 'en-US';
     } catch (_) { return 'en-US'; }
-  })();
+  };
 
   // localStorage can throw (private mode, blocked storage), so both helpers swallow errors and move on.
   function readPref(key) {
@@ -116,7 +114,16 @@
   }
 
   // Digs a token out of the inline scripts of the page. Not pretty, but that is where Instagram keeps them.
+  const tokenCache = new Map();
   function extractPageToken(re) {
+    const key = String(re);
+    if (tokenCache.has(key)) return tokenCache.get(key);
+    const found = extractPageTokenUncached(re);
+    if (found) tokenCache.set(key, found);
+    return found;
+  }
+
+  function extractPageTokenUncached(re) {
     const scripts = document.querySelectorAll('script');
     for (const s of scripts) {
       const text = s.textContent;
@@ -183,16 +190,34 @@
     });
 
     if (r.status === 429) {
-      throw new Error(t('ig_err_rate_limit'));
+      const err = new Error(t('ig_err_rate_limit'));
+      err.rateLimited = true;
+      const ra = parseInt(r.headers && r.headers.get && r.headers.get('retry-after'), 10);
+      if (Number.isFinite(ra) && ra > 0) err.retryAfterMs = ra * 1000;
+      throw err;
     }
     if (!r.ok) {
+      // A stale token may be the culprit: forget the cached ones so the next try reads fresh values.
+      tokenCache.clear();
       throw new Error(t('ig_err_http', r.status));
     }
 
-    const j = await r.json();
+    let j;
+    try {
+      j = await r.json();
+    } catch (_) {
+      tokenCache.clear();
+      throw new Error(t('ig_err_unexpected'));
+    }
     const conn = j && j.data && j.data.xdt_api__v1__feed__user_timeline_graphql_connection;
     if (!conn) {
-      const apiMsg = j && j.errors && j.errors[0] && j.errors[0].message;
+      if (j && j.status === 'fail' && /wait|few minutes|try again/i.test(String(j.message || ''))) {
+        const err = new Error(t('ig_err_rate_limit'));
+        err.rateLimited = true;
+        throw err;
+      }
+      const apiMsg = (j && j.errors && j.errors[0] && j.errors[0].message)
+        || (j && j.status === 'fail' && j.message);
       throw new Error(
         apiMsg
           ? t('ig_err_api', apiMsg)
@@ -209,6 +234,30 @@
     };
   }
 
+  // Sleeps in small slices so the Stop button (or closing the panel) can interrupt a long wait.
+  async function interruptibleSleep(ms, runId) {
+    const end = Date.now() + ms;
+    while (Date.now() < end && !stopRequested && runId === scanRunId) {
+      await sleep(Math.min(250, end - Date.now()));
+    }
+  }
+
+  // Retries rate-limited requests with exponential backoff plus jitter (5s, 10s, 20s, 40s; Retry-After wins).
+  // Stop and closing the panel cancel the wait.
+  async function graphqlPostsWithRetry(username, after, runId) {
+    for (let attempt = 0; ; attempt += 1) {
+      try {
+        return await graphqlPosts(username, after);
+      } catch (err) {
+        if (!err || !err.rateLimited || attempt >= 4 || stopRequested || runId !== scanRunId) throw err;
+        const wait = Math.min(60000, err.retryAfterMs || 5000 * (2 ** attempt)) + Math.random() * 1000;
+        setStatus(t('ig_status_backoff', Math.ceil(wait / 1000), attempt + 1, 4), true);
+        await interruptibleSleep(wait, runId);
+        if (stopRequested || runId !== scanRunId) throw err;
+      }
+    }
+  }
+
   // Boils a raw Instagram node down to the few fields we care about.
   // likes = -1 means "hidden by the owner"; views stay 0 for photos.
   function toPost(it) {
@@ -219,6 +268,11 @@
     const thumb = candidates.length
       ? (candidates[candidates.length > 3 ? 3 : 0].url || '')
       : '';
+    // Every picture of the post in its largest size; a video contributes its cover.
+    const images = (it.carousel_media && it.carousel_media.length ? it.carousel_media : [it])
+      .map((m) => m && m.image_versions2 && m.image_versions2.candidates && m.image_versions2.candidates[0])
+      .map((c) => (c && c.url) || '')
+      .filter(Boolean);
     const caption = (it.caption && it.caption.text) || '';
     const likes = typeof it.like_count === 'number' && !it.like_and_view_counts_disabled
       ? it.like_count
@@ -238,6 +292,7 @@
       date,
       ts: date.getTime(),
       thumb,
+      images,
       caption,
       searchText: normalizeSearch(caption),
       type,
@@ -246,12 +301,12 @@
 
   // Display formatting only: numbers and dates follow the browser language, exports use ISO dates.
   function formatNumber(n) {
-    return n.toLocaleString(UI_LOCALE);
+    return n.toLocaleString(uiLocale());
   }
 
   function formatDate(d) {
     if (!d || Number.isNaN(d.getTime()) || d.getTime() === 0) return '';
-    return d.toLocaleDateString(UI_LOCALE, { month: 'short', day: 'numeric', year: 'numeric' });
+    return d.toLocaleDateString(uiLocale(), { month: 'short', day: 'numeric', year: 'numeric' });
   }
 
   function formatIsoDate(d) {
@@ -297,10 +352,104 @@
     setTimeout(() => URL.revokeObjectURL(url), 1500);
   }
 
-  // Quotes a CSV cell only when it needs it (comma, quote or line break).
+  // Excel in locales with a decimal comma (pt-BR, de, fr...) expects ';' between columns.
+  const CSV_SEP = (1.5).toLocaleString(navigator.language).includes(',') ? ';' : ',';
+
+  // Quotes a CSV cell only when it needs it (separator, quote or line break).
+  const CRC32_TABLE = (() => {
+    const table = new Uint32Array(256);
+    for (let i = 0; i < 256; i++) {
+      let c = i;
+      for (let k = 0; k < 8; k++) c = (c & 1) ? (0xedb88320 ^ (c >>> 1)) : (c >>> 1);
+      table[i] = c >>> 0;
+    }
+    return table;
+  })();
+
+  function crc32(bytes) {
+    let crc = 0xffffffff;
+    for (let i = 0; i < bytes.length; i++) {
+      crc = CRC32_TABLE[(crc ^ bytes[i]) & 0xff] ^ (crc >>> 8);
+    }
+    return (crc ^ 0xffffffff) >>> 0;
+  }
+
+  function buildZipBlob(entries) {
+    const enc = new TextEncoder();
+    const now = new Date();
+    const dosTime = ((now.getHours() & 0x1f) << 11) | ((now.getMinutes() & 0x3f) << 5) | ((now.getSeconds() >> 1) & 0x1f);
+    const dosDate = (((Math.max(1980, now.getFullYear()) - 1980) & 0x7f) << 9) | (((now.getMonth() + 1) & 0x0f) << 5) | (now.getDate() & 0x1f);
+
+    const localParts = [];
+    const centralParts = [];
+    let offset = 0;
+    let centralSize = 0;
+
+    for (const entry of entries) {
+      const nameBytes = enc.encode(entry.name);
+      const data = entry.bytes instanceof Uint8Array ? entry.bytes : new Uint8Array(entry.bytes);
+      const crc = crc32(data);
+
+      const local = new Uint8Array(30 + nameBytes.length);
+      const lv = new DataView(local.buffer);
+      lv.setUint32(0, 0x04034b50, true);
+      lv.setUint16(4, 20, true);
+      lv.setUint16(6, 0x0800, true); // UTF-8 filename flag
+      lv.setUint16(8, 0, true);      // Store (no compression)
+      lv.setUint16(10, dosTime, true);
+      lv.setUint16(12, dosDate, true);
+      lv.setUint32(14, crc, true);
+      lv.setUint32(18, data.length, true);
+      lv.setUint32(22, data.length, true);
+      lv.setUint16(26, nameBytes.length, true);
+      lv.setUint16(28, 0, true);
+      local.set(nameBytes, 30);
+
+      localParts.push(local, data);
+
+      const central = new Uint8Array(46 + nameBytes.length);
+      const cv = new DataView(central.buffer);
+      cv.setUint32(0, 0x02014b50, true);
+      cv.setUint16(4, 20, true);
+      cv.setUint16(6, 20, true);
+      cv.setUint16(8, 0x0800, true);
+      cv.setUint16(10, 0, true);
+      cv.setUint16(12, dosTime, true);
+      cv.setUint16(14, dosDate, true);
+      cv.setUint32(16, crc, true);
+      cv.setUint32(20, data.length, true);
+      cv.setUint32(24, data.length, true);
+      cv.setUint16(28, nameBytes.length, true);
+      cv.setUint16(30, 0, true);
+      cv.setUint16(32, 0, true);
+      cv.setUint16(34, 0, true);
+      cv.setUint16(36, 0, true);
+      cv.setUint32(38, 0, true);
+      cv.setUint32(42, offset, true);
+      central.set(nameBytes, 46);
+
+      centralParts.push(central);
+      offset += local.length + data.length;
+      centralSize += central.length;
+    }
+
+    const eocd = new Uint8Array(22);
+    const ev = new DataView(eocd.buffer);
+    ev.setUint32(0, 0x06054b50, true);
+    ev.setUint16(4, 0, true);
+    ev.setUint16(6, 0, true);
+    ev.setUint16(8, entries.length, true);
+    ev.setUint16(10, entries.length, true);
+    ev.setUint32(12, centralSize, true);
+    ev.setUint32(16, offset, true);
+    ev.setUint16(20, 0, true);
+
+    return new Blob([...localParts, ...centralParts, eocd], { type: 'application/zip' });
+  }
+
   function csvCell(value) {
     const str = String(value ?? '');
-    if (/[",\r\n]/.test(str)) {
+    if (str.includes(CSV_SEP) || /[",\r\n]/.test(str)) {
       return '"' + str.replace(/"/g, '""') + '"';
     }
     return str;
@@ -735,21 +884,11 @@
       font-weight: 500;
       color: #6c7382;
     }
-    .ig-tp-menu-help {
-      background: #f8f9fc;
-      border: 1px solid #e4e7f0;
-      border-radius: 8px;
-      padding: 8px 10px;
-      font-size: 11.5px;
-      line-height: 1.42;
-      color: #4a5160;
-      min-height: 76px;
-    }
-    .ig-tp-menu-help-title {
-      font-weight: 700;
-      color: #1f2430;
-      margin-bottom: 3px;
-    }
+    .ig-tp-export-menu .ig-tp-menu-item { flex-direction: column; align-items: flex-start; gap: 2px; text-align: left; }
+    .ig-tp-export-menu .ig-tp-menu-hint { white-space: normal; line-height: 1.35; font-weight: 400; }
+    .ig-tp-period { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+    .ig-tp-date-label { display: inline-flex; align-items: center; gap: 4px; font-size: 12.5px; }
+    .ig-tp-date-label[hidden] { display: none; }
     .ig-tp-eng-badge {
       color: #b81d54;
     }
@@ -1054,6 +1193,10 @@
       background: rgba(0, 0, 0, 0.06);
       color: #333;
     }
+    .ig-tp-show-btn { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; opacity: 0.85; cursor: pointer; }
+    .ig-tp-kofi-card + .ig-tp-show-btn { margin-top: 8px; }
+    .ig-tp-show-btn input { margin: 0; accent-color: #e1306c; }
+    .ig-tp-kit-note { display: block; font-size: 12px; margin-bottom: 6px; color: inherit; opacity: 0.8; }
     .ig-tp-footer-mini {
       display: flex;
       align-items: center;
@@ -1075,12 +1218,62 @@
     }
   `;
 
+  // Dark theme: Instagram's own theme switch does not follow the OS, so JS adds .ig-tp-dark by reading the page.
+  const D = '#ig-tp-backdrop.ig-tp-dark';
+  const DARK_STYLES = `
+    ${D}, ${D} #ig-tp-panel { color-scheme: dark; }
+    ${D} #ig-tp-panel { background: #15171c; color: #e8eaf0; }
+    ${D} .ig-tp-header, ${D} .ig-tp-status-bar { background: #1a1d24; border-color: #2a2e38; color: #b4bac8; }
+    ${D} .ig-tp-toolbar, ${D} .ig-tp-footer { background: #15171c; border-color: #2a2e38; }
+    ${D} .ig-tp-brand, ${D} .ig-tp-metrics, ${D} .ig-tp-kofi-title, ${D} .ig-tp-empty h3 { color: #f1f3f8; }
+    ${D} .ig-tp-user-badge, ${D} .ig-tp-type-group { background: #22262f; border-color: #353a46; color: #d5d9e4; }
+    ${D} .ig-tp-btn, ${D} .ig-tp-select, ${D} .ig-tp-input, ${D} .ig-tp-card-btn, ${D} .ig-tp-preset-chip, ${D} .ig-tp-scope-btn,
+    ${D} .ig-tp-menu-item, ${D} .ig-tp-scope-custom input { background: #22262f; border-color: #3a404d; color: #e8eaf0; }
+    ${D} .ig-tp-btn:hover:not(:disabled), ${D} .ig-tp-card-btn:hover:not(:disabled), ${D} .ig-tp-menu-item:hover { background: #2c313c; }
+    ${D} .ig-tp-btn-primary { background: linear-gradient(135deg, #833ab4 0%, #e1306c 60%, #f77737 100%); color: #fff; border: none; }
+    ${D} .ig-tp-btn-danger { background: #3a1d24; border-color: #6b2a38; color: #ff9aae; }
+    ${D} .ig-tp-type-pill { color: #c3c8d4; }
+    ${D} .ig-tp-type-pill:hover { background: #2c313c; color: #fff; }
+    ${D} .ig-tp-type-pill.ig-tp-active, ${D} .ig-tp-preset-chip.ig-tp-active { background: #4a1d32; color: #ff9fc0; }
+    ${D} .ig-tp-scope-btn.ig-tp-active { background: #e1306c; color: #fff; }
+    ${D} .ig-tp-export-menu { background: #1c1f26; border-color: #353a46; color: #c8ccd8; }
+    ${D} .ig-tp-menu-label, ${D} .ig-tp-menu-hint, ${D} .ig-tp-scope-custom, ${D} .ig-tp-date, ${D} .ig-tp-empty p, ${D} .ig-tp-empty-note { color: #98a0b0; }
+    ${D} .ig-tp-menu-count, ${D} .ig-tp-eng-badge { color: #ff9fc0; }
+    ${D} .ig-tp-progress-track { background: #2a2e38; }
+    ${D} .ig-tp-body { background: #101216; }
+    ${D} .ig-tp-empty, ${D} .ig-tp-card { background: #1a1d24; border-color: #2a2e38; color: #e8eaf0; }
+    ${D} .ig-tp-card-actions { background: #171a20; border-color: #2a2e38; }
+    ${D} .ig-tp-caption { color: #c3c8d4; }
+    ${D} .ig-tp-caption-empty { color: #7d8494; }
+    ${D} .ig-tp-open-link { color: #ff7aa6; }
+    ${D} .ig-tp-open-link:hover { background: #3a1d2a; }
+    ${D} .ig-tp-thumb-link { background: #22262f; }
+    ${D} .ig-tp-kofi-card { background: #1f1c22; border-color: #3a2f3a; }
+    ${D} .ig-tp-kofi-text, ${D} .ig-tp-footer-mini { color: #a9afbd; }
+    ${D} .ig-tp-status-warn { color: #fbbf24; }
+    ${D} .ig-tp-search-clear:hover, ${D} .ig-tp-kofi-dismiss:hover { background: #2c313c; color: #fff; }
+    .ig-tp-date-input { width: 128px; }
+    .ig-tp-date-label { font-size: 12px; opacity: 0.8; }
+  `;
+
+  // True when Instagram itself is showing its dark theme (or the OS is dark and the page has no light background).
+  function pageIsDark() {
+    try {
+      const m = getComputedStyle(document.body).backgroundColor.match(/\d+(\.\d+)?/g);
+      if (m && m.length >= 3 && !(m.length === 4 && Number(m[3]) === 0)) {
+        const [r, g, b] = m.map(Number);
+        return (0.299 * r + 0.587 * g + 0.114 * b) < 110;
+      }
+    } catch (_) {}
+    return Boolean(window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches);
+  }
+
   // Injects the stylesheet once, however many times the panel is opened.
   function ensureStyles() {
     if (document.getElementById('ig-tp-styles')) return;
     const style = document.createElement('style');
     style.id = 'ig-tp-styles';
-    style.textContent = STYLES;
+    style.textContent = STYLES + DARK_STYLES;
     (document.head || document.documentElement).appendChild(style);
   }
 
@@ -1119,17 +1312,19 @@
   let scanRunId = 0;
 
   // User choices. They survive closing and reopening the panel, so you do not have to start over.
-  let selectedLimit = '200'; // '50' | '100' | '200' | '500' | '1000' | 'custom' | 'all'
+  let selectedLimit = '200'; // '50' | '100' | '200' | '500' | '1000' | 'custom' | 'all' | 'period'
   let customScanCount = 300;
   let selectedSort = 'likes';
   let selectedTypes = new Set(); // Empty set = all media types combined
   let searchQuery = '';
+  let dateFrom = ''; // yyyy-mm-dd, empty = no lower bound
+  let dateTo = '';
   let searchTimer = null;
   let renderLimit = RENDER_STEP; // Max cards drawn at once; "Show more" raises it
-  let exportScope = '25'; // '5' | '10' | '25' | '50' | 'all' | 'custom'
+  let exportScope = 'all'; // '5' | '10' | '25' | '50' | 'all' | 'custom'
   let customExportCount = 15;
-  let hoveredExportKind = null;
-  let btnHidden = readPref(STORAGE_KEYS.btnHidden);
+  let btnHidden = readPref(STORAGE_KEYS.btnHidden); // shrunk to a small tab at the edge
+  let btnOff = readPref(STORAGE_KEYS.btnOff); // no button on the page at all; the toolbar icon still works
   let kofiDismissed = readPref(STORAGE_KEYS.kofiDismissed);
 
   // DOM references
@@ -1144,13 +1339,16 @@
   let typePillButtons = [];
   let searchInput = null;
   let searchClearBtn = null;
-  let copyAllBtn = null;
+  let dateFromInput = null;
+  let dateToInput = null;
+  let periodSelect = null;
+  let customDates = false; // the two date fields are open
+  let zipping = false;
+  let lastFocusedBeforePanel = null;
   let exportBtn = null;
   let exportMenu = null;
   let exportCountBadge = null;
   let exportCustomInput = null;
-  let exportHelpTitle = null;
-  let exportHelpBody = null;
   let scopeButtons = [];
   let statusTextEl = null;
   let countTextEl = null;
@@ -1170,7 +1368,7 @@
       document.body.appendChild(launcher);
     }
 
-    const shouldShow = Boolean(currentProfile) && !backdrop;
+    const shouldShow = Boolean(currentProfile) && !backdrop && !btnOff;
     launcher.classList.toggle('ig-tp-visible', shouldShow);
     launcher.classList.toggle('ig-tp-collapsed', btnHidden);
     launcher.replaceChildren();
@@ -1201,7 +1399,7 @@
       if (u) openPanel(u);
     };
 
-    const hideBtn = el('button', 'ig-tp-hide-btn', '✕');
+    const hideBtn = el('button', 'ig-tp-hide-btn', '›');
     hideBtn.type = 'button';
     hideBtn.title = t('ig_launcher_hide_title');
     hideBtn.setAttribute('aria-label', t('ig_launcher_hide_aria'));
@@ -1222,9 +1420,51 @@
     return Math.max(0, p.likes) + p.comments * 3;
   }
 
+  // Start and end of the chosen period, in milliseconds (null = open).
+  function periodRange() {
+    const from = dateFrom ? new Date(dateFrom + 'T00:00:00').getTime() : NaN;
+    const to = dateTo ? new Date(dateTo + 'T23:59:59.999').getTime() : NaN;
+    return { from: Number.isNaN(from) ? null : from, to: Number.isNaN(to) ? null : to };
+  }
+
+  // Posts arrive newest first (pinned ones aside), so once the last one is older than the period, we have it all.
+  function periodCovered() {
+    if (!scanCacheHasMore) return true;
+    const { from } = periodRange();
+    const last = scanCachePosts[scanCachePosts.length - 1];
+    return Boolean(from !== null && last && last.ts < from);
+  }
+
+  // A new period filters right away and, if posts are still missing, goes and gets them.
+  function applyPeriod(username) {
+    selectedLimit = dateFrom || dateTo ? 'period' : '200';
+    if (limitSelect) limitSelect.value = selectedLimit;
+    if (dateFromInput) dateFromInput.value = dateFrom;
+    if (dateToInput) dateToInput.value = dateTo;
+    renderLimit = RENDER_STEP;
+    if (scanCacheUsername === username && scanCachePosts.length) posts = scanCachePosts.slice();
+    if (selectedLimit === 'period' && !scanning && (scanCacheUsername !== username || !scanCachePosts.length || !periodCovered())) startScan(username);
+    else renderPosts();
+  }
+
+  // Makes the period menu show what is really selected.
+  function syncPeriodUI() {
+    if (!periodSelect) return;
+    if (!customDates) {
+      const year = /^(\d{4})-01-01$/.exec(dateFrom);
+      if (!dateFrom && !dateTo) periodSelect.value = '';
+      else if (year && dateTo === `${year[1]}-12-31`) periodSelect.value = `y${year[1]}`;
+      else if (periodSelect.value === '' || periodSelect.value[0] === 'y') customDates = true;
+    }
+    if (customDates) periodSelect.value = 'custom';
+    dateFromInput.parentElement.hidden = dateToInput.parentElement.hidden = !customDates;
+    dateFromInput.value = dateFrom;
+    dateToInput.value = dateTo;
+  }
+
   // Turns the chosen preset into a number; falls back to 200 if the custom field holds nonsense.
   function resolveScanLimit() {
-    if (selectedLimit === 'all') return Infinity;
+    if (selectedLimit === 'all' || selectedLimit === 'period') return Infinity;
     if (selectedLimit === 'custom') {
       const n = parseInt(customScanCount, 10);
       return Number.isFinite(n) && n > 0 ? n : 200;
@@ -1274,8 +1514,11 @@
   // The single source of truth for what is shown AND exported: type filter, search terms (all must match), then sort.
   function getFilteredSortedPosts() {
     const terms = normalizeSearch(searchQuery).trim().split(/\s+/).filter(Boolean);
+    const { from: fromTs, to: toTs } = periodRange();
     const filtered = posts.filter((p) => {
       if (selectedTypes.size > 0 && !selectedTypes.has(p.type)) return false;
+      if (fromTs !== null && p.ts < fromTs) return false;
+      if (toTs !== null && p.ts > toTs) return false;
       if (terms.length > 0 && !terms.every((t) => p.searchText.includes(t))) return false;
       return true;
     });
@@ -1302,33 +1545,6 @@
     return Number.isFinite(n) && n > 0 ? list.slice(0, n) : list;
   }
 
-  // Text for the help box in the export menu, explaining what each option will produce.
-  function getExportHelpInfo(kind) {
-    const filtered = getFilteredSortedPosts();
-    const slice = getScopedPosts(filtered);
-    const count = slice.length;
-    const scopePhrase = exportScope === 'all'
-      ? t(count === 1 ? 'ig_scope_all_one' : 'ig_scope_all_many', formatNumber(count))
-      : t(count === 1 ? 'ig_scope_top_one' : 'ig_scope_top_many', formatNumber(count));
-
-    const helpKeys = {
-      csv: ['ig_help_csv_title', 'ig_help_csv_body'],
-      json: ['ig_help_json_title', 'ig_help_json_body'],
-      txt: ['ig_help_txt_title', 'ig_help_txt_body'],
-      copy: ['ig_help_copy_title', 'ig_help_copy_body'],
-    };
-    if (helpKeys[kind]) {
-      return {
-        title: t(helpKeys[kind][0], scopePhrase),
-        body: t(helpKeys[kind][1], scopePhrase),
-      };
-    }
-    return {
-      title: t('ig_help_default_title', scopePhrase),
-      body: t('ig_help_default_body'),
-    };
-  }
-
   // Keeps the export menu in step with the current scope, counts and hovered option.
   function updateExportMenuUI() {
     if (!exportMenu) return;
@@ -1346,9 +1562,6 @@
     if (exportCustomInput) {
       exportCustomInput.classList.toggle('ig-tp-active', exportScope === 'custom');
     }
-    const info = getExportHelpInfo(hoveredExportKind);
-    if (exportHelpTitle) exportHelpTitle.textContent = info.title;
-    if (exportHelpBody) exportHelpBody.textContent = info.body;
   }
 
   // One readable block per post, separated by a dashed line. Used by the .txt download and the clipboard.
@@ -1360,6 +1573,65 @@
       const captionText = p.caption.trim() || t('ig_txt_no_caption');
       return `${header}\n${p.url}\n${captionText}`;
     }).join('\n' + '-'.repeat(48) + '\n');
+  }
+
+  // Markdown for Notion, Obsidian or an AI chat: numbers, caption and pictures of each post.
+  function formatMarkdown(list) {
+    const user = scannedUsername || currentProfile;
+    const lines = [`# @${user} · Instagram`, '', `- **Posts:** ${list.length}`, `- **Exported:** ${formatIsoDate(new Date()).slice(0, 10)}`];
+    if (dateFrom || dateTo) lines.push(`- **Period:** ${dateFrom || '…'} → ${dateTo || '…'}`);
+    lines.push('', `> ${t('ig_md_links_note')}`, '');
+    list.forEach((p, idx) => {
+      lines.push(`## ${idx + 1}. ${formatIsoDate(p.date).slice(0, 10)} · ${typeLabel(p.type)}`, '');
+      lines.push(`❤️ ${p.likes < 0 ? '—' : formatNumber(p.likes)} · 💬 ${formatNumber(p.comments)}${p.views > 0 ? ` · ▶️ ${formatNumber(p.views)}` : ''} · [Instagram](${p.url})`, '');
+      if (p.caption.trim()) lines.push(p.caption.trim(), '');
+      p.images.forEach((url, i) => lines.push(`![${p.code}-${i + 1}](${url})`));
+      lines.push('', '---', '');
+    });
+    return lines.join('\n');
+  }
+
+  // Downloads the photos (and video covers) of the exported posts into one ZIP, right here in the browser.
+  async function downloadImagesZip() {
+    if (zipping) return;
+    const slice = getScopedPosts(getFilteredSortedPosts());
+    const tasks = slice.flatMap((p, i) => p.images.map((url, k) => ({ url, name: `${String(i + 1).padStart(3, '0')}_${formatIsoDate(p.date).slice(0, 10)}_${p.code}${p.images.length > 1 ? `_${k + 1}` : ''}.jpg` })));
+    if (!tasks.length) return;
+    closeExportMenu();
+    zipping = true;
+    const forUser = scannedUsername || currentProfile;
+    const files = [];
+    let failed = 0;
+    let part = 0;
+    let size = 0;
+    const save = () => {
+      if (!files.length) return;
+      part++;
+      downloadBlob(`instagram-${safeFilenamePart(forUser)}-images${part > 1 ? `-part-${part}` : ''}.zip`, buildZipBlob(files.splice(0)), 'application/zip');
+      size = 0;
+    };
+    const next = { i: 0 };
+    let done = 0;
+    const worker = async () => {
+      while (next.i < tasks.length && backdrop) {
+        const task = tasks[next.i++];
+        try {
+          const resp = await pageFetch(task.url, { credentials: 'omit' });
+          if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+          const bytes = new Uint8Array(await new Response(await resp.blob()).arrayBuffer());
+          files.push({ name: task.name, bytes });
+          size += bytes.length;
+          if (size > 300 * 1024 * 1024) save(); // a giant ZIP would not fit in memory
+        } catch (_) { failed++; }
+        done++;
+        exportBtn.textContent = `${done} / ${tasks.length}`;
+      }
+    };
+    await Promise.all([worker(), worker(), worker(), worker()]);
+    save();
+    zipping = false;
+    exportBtn.textContent = t('ig_export_btn');
+    setStatus(failed ? t('ig_zip_partial', tasks.length - failed, tasks.length) : t('ig_zip_done', tasks.length), failed > 0);
   }
 
   // ---------- Export Actions ----------
@@ -1376,7 +1648,7 @@
 
     if (kind === 'csv') {
       const rows = [
-        ['Rank', 'Post URL', 'Type', 'Date', 'Likes', 'Comments', 'Views', 'Engagement Score', 'Caption'],
+        ['Rank', 'Post URL', 'Type', 'Date', 'Likes', 'Comments', 'Views', 'Engagement Score', 'Caption', 'Images'],
       ];
       slice.forEach((p, idx) => {
         rows.push([
@@ -1389,10 +1661,11 @@
           p.views,
           engagementScore(p),
           neutralizeFormula(p.caption),
+          p.images.join(' | '),
         ]);
       });
       // The BOM makes Excel read the file as UTF-8 instead of mangling every accent.
-      const csv = '\uFEFF' + rows.map((r) => r.map(csvCell).join(',')).join('\r\n');
+      const csv = '\uFEFF' + rows.map((r) => r.map(csvCell).join(CSV_SEP)).join('\r\n');
       downloadBlob(`${baseName}.csv`, csv, 'text/csv;charset=utf-8');
     } else if (kind === 'json') {
       const payload = {
@@ -1401,6 +1674,8 @@
         sort: selectedSort,
         mediaTypeFilter: getActiveTypesLabel(),
         searchQuery: searchQuery.trim(),
+        dateFrom: dateFrom || null,
+        dateTo: dateTo || null,
         count: slice.length,
         posts: slice.map((p, idx) => ({
           rank: idx + 1,
@@ -1413,9 +1688,12 @@
           views: p.views,
           engagementScore: engagementScore(p),
           caption: p.caption,
+          images: p.images,
         })),
       };
       downloadBlob(`${baseName}.json`, JSON.stringify(payload, null, 2), 'application/json;charset=utf-8');
+    } else if (kind === 'md') {
+      downloadBlob(`${baseName}.md`, formatMarkdown(slice), 'text/markdown;charset=utf-8');
     } else if (kind === 'txt') {
       const txt = formatCaptionsBlock(slice);
       downloadBlob(`${baseName}-captions.txt`, txt, 'text/plain;charset=utf-8');
@@ -1481,10 +1759,12 @@
     if (startBtn) {
       startBtn.disabled = scanning;
       const target = resolveScanLimit();
-      const cached = scanCacheUsername === currentProfile ? scanCachePosts.length : 0;
+      const cached = scanCacheUsername && scanCacheUsername === scannedUsername ? scanCachePosts.length : 0;
       if (scanning) {
         startBtn.textContent = t('ig_btn_scanning');
-      } else if (hasPosts && target > cached && scanCacheHasMore) {
+      } else if (hasPosts && selectedLimit === 'period' && !periodCovered()) {
+        startBtn.textContent = t('ig_btn_period_rest');
+      } else if (hasPosts && selectedLimit !== 'period' && target > cached && scanCacheHasMore) {
         startBtn.textContent = target === Infinity ? t('ig_btn_load_more_all') : t('ig_btn_load_more', formatNumber(target - cached));
       } else if (hasPosts) {
         startBtn.textContent = t('ig_btn_rescan');
@@ -1499,14 +1779,8 @@
     if (stopBtn) {
       stopBtn.style.display = scanning ? 'inline-flex' : 'none';
     }
-    if (copyAllBtn) {
-      copyAllBtn.disabled = filteredCount === 0;
-      copyAllBtn.title = filteredCount > 0
-        ? t('ig_copyall_title', formatNumber(filteredCount))
-        : t('ig_copyall_title_none');
-    }
     if (exportBtn) {
-      exportBtn.disabled = filteredCount === 0;
+      exportBtn.disabled = filteredCount === 0 || zipping;
     }
     if (exportMenu && exportMenu.classList.contains('ig-tp-open')) {
       updateExportMenuUI();
@@ -1515,7 +1789,7 @@
       searchClearBtn.classList.toggle('ig-tp-show', Boolean(searchQuery));
     }
     if (countTextEl) {
-      if (!hasPosts) {
+      if (!hasPosts || (scanning && selectedLimit === 'period')) {
         countTextEl.textContent = '';
       } else if (filteredCount === posts.length) {
         countTextEl.textContent = t('ig_count_posts', formatNumber(posts.length));
@@ -1529,6 +1803,26 @@
   function renderFooter() {
     if (!footerArea) return;
     footerArea.replaceChildren();
+    // Inside the 5-in-1 kit this text exists; there, advertising the kit would be silly.
+    if (t('kit_subtitle') === 'kit_subtitle') {
+      const kit = el('a', 'ig-tp-kit-note', t('ig_kit_note'));
+      kit.href = KOFI_URL;
+      kit.target = '_blank';
+      kit.rel = 'noopener noreferrer';
+      footerArea.appendChild(kit);
+    }
+    const toggle = el('label', 'ig-tp-show-btn');
+    toggle.title = t('ig_show_button_title');
+    const box = el('input');
+    box.type = 'checkbox';
+    box.checked = !btnOff;
+    box.onchange = () => {
+      btnOff = !box.checked;
+      btnHidden = false;
+      writePref(STORAGE_KEYS.btnOff, btnOff);
+      writePref(STORAGE_KEYS.btnHidden, false);
+    };
+    toggle.append(box, el('span', '', t('ig_show_button')), i18nApi.picker());
 
     if (!kofiDismissed) {
       const card = el('div', 'ig-tp-kofi-card');
@@ -1559,7 +1853,7 @@
 
       actions.append(link, dismiss);
       card.append(textBox, actions);
-      footerArea.appendChild(card);
+      footerArea.append(card, toggle);
     } else {
       const mini = el('div', 'ig-tp-footer-mini');
       mini.appendChild(el('span', '', t('ig_footer_privacy')));
@@ -1567,7 +1861,7 @@
       supportLink.href = KOFI_URL;
       supportLink.target = '_blank';
       supportLink.rel = 'noopener noreferrer';
-      mini.appendChild(supportLink);
+      mini.append(supportLink, toggle);
       footerArea.appendChild(mini);
     }
   }
@@ -1659,6 +1953,11 @@
     const list = getFilteredSortedPosts();
     if (list.length === 0) {
       const empty = el('div', 'ig-tp-empty');
+      if (scanning) { // still travelling back to the chosen period
+        empty.append(el('h3', '', t('ig_period_wait_title')), el('p', '', t('ig_period_wait_text')));
+        bodyArea.replaceChildren(empty);
+        return;
+      }
       empty.appendChild(el('h3', '', t('ig_none_title')));
       empty.appendChild(
         el('p', '', t('ig_none_desc'))
@@ -1667,6 +1966,11 @@
       resetBtn.type = 'button';
       resetBtn.onclick = () => {
         searchQuery = '';
+        dateFrom = '';
+        dateTo = '';
+        customDates = false;
+        if (selectedLimit === 'period') selectedLimit = limitSelect.value = '200';
+        syncPeriodUI();
         selectedTypes.clear();
         if (searchInput) searchInput.value = '';
         syncTypePillsUI();
@@ -1794,12 +2098,13 @@
       resetScanCache(username);
     }
 
-    const total = resolveScanLimit();
-    const totalLabel = total === Infinity ? t('ig_opt_all') : formatNumber(total);
+    let total = resolveScanLimit();
+    const enough = () => (selectedLimit === 'period' ? periodCovered() : scanCachePosts.length >= total);
+    const totalLabel = selectedLimit === 'period' ? t('ig_opt_period') : total === Infinity ? t('ig_opt_all') : formatNumber(total);
     const alreadyLoaded = scanCachePosts.length;
 
     // Fast path: we already fetched at least this many posts on the same profile.
-    if (isSameProfile && alreadyLoaded > 0 && ((total !== Infinity && alreadyLoaded >= total) || !scanCacheHasMore)) {
+    if (isSameProfile && alreadyLoaded > 0 && (enough() || !scanCacheHasMore)) {
       posts = total === Infinity ? scanCachePosts.slice() : scanCachePosts.slice(0, total);
       renderLimit = RENDER_STEP;
       scanning = false;
@@ -1842,8 +2147,8 @@
       let cursor = scanCacheCursor;
       let painted = resuming ? Date.now() : 0; // when the grid was last drawn
 
-      while (!stopRequested && runId === scanRunId && scanned.length < total) {
-        const page = await graphqlPosts(username, cursor);
+      while (!stopRequested && runId === scanRunId && !enough()) {
+        const page = await graphqlPostsWithRetry(username, cursor, runId);
         if (runId !== scanRunId) return;
 
         let added = 0;
@@ -1859,10 +2164,13 @@
         scanCacheCursor = page.cursor || cursor;
         scanCacheHasMore = hasMore;
 
+        total = resolveScanLimit(); // a period may have been chosen meanwhile
         posts = total === Infinity ? scanned.slice() : scanned.slice(0, total);
         updateProgress(scanned.length, total);
         setStatus(
-          total === Infinity
+          selectedLimit === 'period'
+            ? t('ig_status_scanning_period', formatNumber(getFilteredSortedPosts().length), formatDate(scanned[scanned.length - 1].date))
+            : total === Infinity
             ? t('ig_status_scanning_all', formatNumber(scanned.length))
             : t('ig_status_scanning', formatNumber(Math.min(scanned.length, total)), totalLabel),
           false
@@ -1879,8 +2187,8 @@
         }
         cursor = page.cursor;
 
-        if (!stopRequested && scanned.length < total) {
-          await sleep(DELAY_MS);
+        if (!stopRequested && !enough()) {
+          await interruptibleSleep(DELAY_MS + Math.random() * 700, runId);
         }
       }
 
@@ -1898,7 +2206,7 @@
           ? t('ig_status_hidden_note')
           : '';
         const stoppedNote = stopRequested ? t('ig_status_stopped_note') : '';
-        setStatus(t('ig_status_done', formatNumber(posts.length), stoppedNote + hiddenNote), false);
+        setStatus(t(selectedLimit === 'period' ? 'ig_status_done_period' : 'ig_status_done', formatNumber(selectedLimit === 'period' ? getFilteredSortedPosts().length : posts.length), stoppedNote + hiddenNote), false);
       }
 
       renderPosts();
@@ -1927,19 +2235,40 @@
       backdrop.remove();
       backdrop = null;
     }
-    document.removeEventListener('keydown', onKeyDown);
+    document.removeEventListener('keydown', onKeyDown, true);
     document.removeEventListener('click', onDocumentClick);
     renderLauncher();
+    const back = lastFocusedBeforePanel;
+    lastFocusedBeforePanel = null;
+    if (back && back.isConnected && typeof back.focus === 'function') { try { back.focus(); } catch (_) {} }
   }
 
   // Escape closes the export menu first, then the panel, like a polite dialog.
+  // While scanning, Esc asks first so a long scan is not thrown away by accident. Tab stays inside the dialog.
   function onKeyDown(e) {
+    if (!backdrop) return;
     if (e.key === 'Escape') {
+      e.stopPropagation();
       if (exportMenu && exportMenu.classList.contains('ig-tp-open')) {
         closeExportMenu();
+      } else if (scanning && !window.confirm(t('ig_confirm_close_scan'))) {
+        return;
       } else {
         closePanel();
       }
+      return;
+    }
+    if (e.key === 'Tab') {
+      const panelEl = document.getElementById('ig-tp-panel');
+      if (!panelEl) return;
+      const items = Array.from(panelEl.querySelectorAll('button:not(:disabled), a[href], input:not(:disabled), select:not(:disabled)'))
+        .filter((n) => n.offsetParent !== null);
+      if (!items.length) return;
+      const first = items[0];
+      const last = items[items.length - 1];
+      if (!panelEl.contains(document.activeElement)) { e.preventDefault(); first.focus(); }
+      else if (e.shiftKey && (document.activeElement === first || document.activeElement === panelEl)) { e.preventDefault(); last.focus(); }
+      else if (!e.shiftKey && document.activeElement === last) { e.preventDefault(); first.focus(); }
     }
   }
 
@@ -1963,6 +2292,10 @@
       scannedUsername = null;
       resetScanCache(null);
       searchQuery = '';
+      dateFrom = '';
+      dateTo = '';
+      customDates = false;
+      if (selectedLimit === 'period') selectedLimit = '200';
       selectedTypes.clear();
     }
 
@@ -1970,6 +2303,8 @@
 
     backdrop = el('div');
     backdrop.id = 'ig-tp-backdrop';
+    if (pageIsDark()) backdrop.classList.add('ig-tp-dark');
+    lastFocusedBeforePanel = document.activeElement;
     backdrop.onclick = (e) => {
       if (e.target === backdrop && !scanning) closePanel();
     };
@@ -1977,6 +2312,8 @@
     const panel = el('section');
     panel.id = 'ig-tp-panel';
     panel.setAttribute('role', 'dialog');
+    panel.setAttribute('aria-modal', 'true');
+    panel.tabIndex = -1;
     panel.setAttribute('aria-label', t('ig_panel_aria', username));
 
     // --- Header ---
@@ -1999,9 +2336,11 @@
       ['1000', t('ig_n_posts', formatNumber(1000))],
       ['custom', t('ig_opt_custom')],
       ['all', t('ig_opt_all')],
+      ['period', t('ig_opt_period')],
     ].forEach(([val, label]) => {
       const opt = el('option', '', label);
       opt.value = val;
+      opt.hidden = val === 'period'; // chosen through the period menu
       limitSelect.appendChild(opt);
     });
     limitSelect.value = selectedLimit;
@@ -2023,6 +2362,11 @@
 
     limitSelect.onchange = () => {
       selectedLimit = limitSelect.value;
+      if (dateFrom || dateTo) { // a fixed amount and a period do not mix
+        dateFrom = dateTo = '';
+        customDates = false;
+        syncPeriodUI();
+      }
       customLimitInput.classList.toggle('ig-tp-show', selectedLimit === 'custom');
       if (selectedLimit === 'custom') customLimitInput.focus();
       if (posts.length === 0 && !scanning) renderStartScreen(username);
@@ -2103,6 +2447,52 @@
     });
     syncTypePillsUI();
 
+    // Period: one menu for the common cases, two date fields only for those who ask
+    const dateGroup = el('div', 'ig-tp-period');
+    periodSelect = el('select', 'ig-tp-select');
+    periodSelect.setAttribute('aria-label', t('ig_date_range'));
+    const thisYear = new Date().getFullYear();
+    const periodOption = (value, label) => {
+      const opt = el('option', '', label);
+      opt.value = value;
+      periodSelect.appendChild(opt);
+    };
+    periodOption('', t('ig_period_any'));
+    periodOption('30', t('ig_period_days', 30));
+    periodOption('90', t('ig_period_days', 90));
+    for (let y = thisYear; y >= 2010; y--) periodOption(`y${y}`, String(y)); // Instagram was born in 2010
+    periodOption('custom', t('ig_period_custom'));
+    periodSelect.onchange = () => {
+      const v = periodSelect.value;
+      customDates = v === 'custom';
+      if (!customDates) {
+        dateFrom = v[0] === 'y' ? `${v.slice(1)}-01-01` : v ? formatIsoDate(new Date(Date.now() - Number(v) * 86400000)).slice(0, 10) : '';
+        dateTo = v[0] === 'y' ? `${v.slice(1)}-12-31` : '';
+      }
+      syncPeriodUI();
+      if (customDates) dateFromInput.focus();
+      else applyPeriod(username);
+    };
+    const mkDate = (labelKey, onChange) => {
+      const lab = el('label', 'ig-tp-date-label', t(labelKey) + ' ');
+      const inp = el('input', 'ig-tp-input ig-tp-date-input');
+      inp.type = 'date';
+      inp.min = '2010-01-01';
+      inp.onchange = () => {
+        if (inp.value && inp.value < '2010') return; // the year is still being typed
+        onChange(inp.value);
+        applyPeriod(username);
+      };
+      lab.appendChild(inp);
+      return [lab, inp];
+    };
+    const [fromLab, fromInp] = mkDate('ig_date_from', (v) => { dateFrom = v; });
+    const [toLab, toInp] = mkDate('ig_date_to', (v) => { dateTo = v; });
+    dateFromInput = fromInp;
+    dateToInput = toInp;
+    dateGroup.append(periodSelect, fromLab, toLab);
+    syncPeriodUI();
+
     const searchWrap = el('div', 'ig-tp-search-wrap');
     searchInput = el('input', 'ig-tp-input');
     searchInput.type = 'text';
@@ -2130,17 +2520,9 @@
     };
     searchWrap.append(searchInput, searchClearBtn);
 
-    copyAllBtn = el('button', 'ig-tp-btn', t('ig_copy_captions'));
-    copyAllBtn.type = 'button';
-    copyAllBtn.title = t('ig_copyall_title_none');
-    copyAllBtn.onclick = () => {
-      const list = getFilteredSortedPosts();
-      copyCaptionsList(list, copyAllBtn, t('ig_copy_captions'));
-    };
-
-    // Export Popover with Custom Top # + Live Hover Explanations
+    // Export menu: how many posts, then what kind of file. Each option says what is inside it.
     const exportWrap = el('div', 'ig-tp-export-wrap');
-    exportBtn = el('button', 'ig-tp-btn', t('ig_export_btn'));
+    exportBtn = el('button', 'ig-tp-btn ig-tp-btn-primary', t('ig_export_btn'));
     exportBtn.type = 'button';
     exportBtn.title = t('ig_export_title');
 
@@ -2202,26 +2584,16 @@
       const btn = el('button', 'ig-tp-menu-item');
       btn.type = 'button';
       btn.append(el('span', '', label), el('span', 'ig-tp-menu-hint', hint));
-      const showHelp = () => {
-        hoveredExportKind = kind;
-        btn.title = getExportHelpInfo(kind).body;
-        updateExportMenuUI();
-      };
-      btn.onmouseenter = showHelp;
-      btn.onfocus = showHelp;
       btn.onclick = handler;
       return btn;
     };
 
-    menuActions.onmouseleave = () => {
-      hoveredExportKind = null;
-      updateExportMenuUI();
-    };
-
     menuActions.append(
       makeMenuItem('csv', t('ig_menu_csv'), t('ig_menu_csv_hint'), () => runExport('csv')),
+      makeMenuItem('md', t('ig_menu_md'), t('ig_menu_md_hint'), () => runExport('md')),
       makeMenuItem('json', t('ig_menu_json'), t('ig_menu_json_hint'), () => runExport('json')),
       makeMenuItem('txt', t('ig_menu_txt'), t('ig_menu_txt_hint'), () => runExport('txt')),
+      makeMenuItem('zip', t('ig_menu_zip'), t('ig_menu_zip_hint'), downloadImagesZip),
       makeMenuItem('copy', t('ig_menu_copy'), t('ig_menu_copy_hint'), () => {
         const slice = getScopedPosts(getFilteredSortedPosts());
         copyCaptionsList(slice, exportBtn, t('ig_export_btn'));
@@ -2230,24 +2602,17 @@
     );
     exportMenu.appendChild(menuActions);
 
-    const helpBox = el('div', 'ig-tp-menu-help');
-    exportHelpTitle = el('div', 'ig-tp-menu-help-title', '');
-    exportHelpBody = el('div', '', '');
-    helpBox.append(exportHelpTitle, exportHelpBody);
-    exportMenu.appendChild(helpBox);
-
     exportBtn.onclick = (e) => {
       e.stopPropagation();
       const willOpen = !exportMenu.classList.contains('ig-tp-open');
       exportMenu.classList.toggle('ig-tp-open', willOpen);
       if (willOpen) {
-        hoveredExportKind = null;
         updateExportMenuUI();
       }
     };
 
     exportWrap.append(exportBtn, exportMenu);
-    toolbar.append(sortSelect, typeGroup, searchWrap, copyAllBtn, exportWrap);
+    toolbar.append(sortSelect, typeGroup, dateGroup, searchWrap, exportWrap);
 
     // --- Progress + Status ---
     progressTrack = el('div', 'ig-tp-progress-track');
@@ -2262,6 +2627,8 @@
         ? t('ig_status_ready_n', formatNumber(posts.length), username)
         : t('ig_status_ready')
     );
+    statusTextEl.setAttribute('role', 'status');
+    statusTextEl.setAttribute('aria-live', 'polite');
     countTextEl = el('span', '');
     statusBar.append(statusTextEl, countTextEl);
 
@@ -2277,12 +2644,11 @@
     renderPosts();
     renderLauncher();
 
-    document.addEventListener('keydown', onKeyDown);
+    document.addEventListener('keydown', onKeyDown, true);
     document.addEventListener('click', onDocumentClick);
+    panel.focus();
   }
 
-  // Instagram never reloads the page when you click around, so we poll the URL twice a second and
-  // update the launcher. Not elegant, but hard to break.
   // Lets the toolkit's toolbar button open the panel: it asks, we answer whether a profile is open.
   function registerToolbarListener() {
     const api = typeof chrome !== 'undefined' ? chrome : (typeof browser !== 'undefined' ? browser : null);
@@ -2304,20 +2670,44 @@
   }
   registerToolbarListener();
 
+  // Instagram never reloads the page when you click around, so we watch the URL and update the launcher.
   // ---------- SPA Route Tracking ----------
   let lastPath = null;
 
+  // Sites sometimes rebuild the whole page and sweep our pieces away with it. Put back what is missing.
+  function stayOnPage() {
+    ensureStyles();
+    for (const node of [launcher, backdrop]) if (node && !node.isConnected) document.body.appendChild(node);
+  }
+
   function syncRoute() {
+    if (document.body) stayOnPage();
     if (location.pathname === lastPath) return;
     lastPath = location.pathname;
+    const previous = currentProfile;
     currentProfile = getProfileUsername();
+    // Back/Forward while the panel is open: close it so it never shows another profile's state.
+    if (backdrop && previous !== currentProfile) {
+      scanning = false;
+      closePanel();
+      return;
+    }
     renderLauncher();
   }
 
-  // Listeners catch fast navigation; the interval below catches anything sneakier.
+  // Listeners catch fast navigation; the slower interval catches pushState calls nobody announces.
+  // Another language was chosen: build the button and the panel again in it (a scan in progress is left alone).
+  i18nApi.onChange(() => {
+    if (scanning || zipping) return;
+    if (backdrop) openPanel(scannedUsername || currentProfile);
+    else renderLauncher();
+  });
   window.addEventListener('popstate', syncRoute);
   window.addEventListener('hashchange', syncRoute);
-  setInterval(syncRoute, 500);
+  if (window.navigation && window.navigation.addEventListener) {
+    window.navigation.addEventListener('navigatesuccess', syncRoute);
+  }
+  setInterval(syncRoute, 1500);
   syncRoute();
 
   // If you read this far, congratulations: you have now seen all of it, and the code has not seen you.

@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Own Your Data – SaudaLabs Toolkit",
-  "version": "0.3.7",
+  "version": "0.5.1",
   "description": "__MSG_kit_extDescription__",
   "default_locale": "en",
   "icons": {
@@ -13,6 +13,7 @@
   },
   "permissions": [
     "storage",
+    "unlimitedStorage",
     "scripting",
     "activeTab",
     "contextMenus"
@@ -68,5 +69,6 @@
       },
       "description": "__MSG_fpc_popRegionTitle__"
     }
-  }
+  },
+  "minimum_chrome_version": "116"
 }

@@ -103,6 +103,7 @@
     border-color: var(--accent);
     color: #e0f2fe;
   }
+  .tool-btn:focus-visible, .exp-btn:focus-visible, .select-pdf:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
   .tool-btn:disabled, .exp-btn:disabled {
     opacity: 0.45;
     cursor: not-allowed;
@@ -229,6 +230,9 @@
         <button type="button" class="tool-btn active" id="toolBlur" data-i18n-title="fpc_toolBlurTip" data-i18n="fpc_toolBlur" title="Drag to pixelate sensitive info">Blur / Pixelate</button>
         <button type="button" class="tool-btn" id="toolHighlight" data-i18n-title="fpc_toolHighlightTip" data-i18n="fpc_toolHighlight" title="Drag yellow highlight box">Highlight</button>
         <button type="button" class="tool-btn" id="toolCallout" data-i18n-title="fpc_toolCalloutTip" data-i18n="fpc_toolCallout" title="Drag red callout border">Red Box</button>
+        <button type="button" class="tool-btn" id="toolArrow" data-i18n-title="fpc_toolArrowTip" data-i18n="fpc_toolArrow" title="Drag to draw an arrow">Arrow</button>
+        <button type="button" class="tool-btn" id="toolText" data-i18n-title="fpc_toolTextTip" data-i18n="fpc_toolText" title="Click to add text">Text</button>
+        <button type="button" class="tool-btn" id="toolCrop" data-i18n-title="fpc_toolCropTip" data-i18n="fpc_toolCrop" title="Drag to crop the image">Crop</button>
         <button type="button" class="tool-btn" id="toolPan" data-i18n-title="fpc_toolPanTip" data-i18n="fpc_toolPan" title="Inspect without drawing">View</button>
         <button type="button" class="tool-btn" id="btnUndo" disabled data-i18n-title="fpc_undoTip" data-i18n="fpc_undo" title="Undo last edit (Ctrl+Z)">Undo</button>
         <span class="divider"></span>
@@ -249,17 +253,17 @@
       </div>
     </div>
 
-    <div class="banner" id="noticeBanner"></div>
+    <div class="banner" id="noticeBanner" role="alert"></div>
 
     <div class="hint-bar">
       <span id="toolHint" data-i18n="fpc_hintBlur">Drag any rectangle on the image to pixelate sensitive info (passwords, emails, prices). 100% local &amp; free.</span>
-      <span class="toast" id="toastMsg"></span>
+      <span class="toast" id="toastMsg" role="status" aria-live="polite"></span>
     </div>
 
     <!-- The capture itself; the dashed preview box follows the mouse while dragging -->
     <div class="stage">
       <div class="canvas-wrap" id="canvasWrap">
-        <canvas id="editorCanvas" class="fit-width"></canvas>
+        <canvas id="editorCanvas" class="fit-width" role="img"></canvas>
         <div class="preview-box" id="previewBox"></div>
       </div>
     </div>
@@ -271,6 +275,8 @@
   </div>
 
   <!-- pdf-export.js first: editor.js expects its PDF builder to exist -->
+  <script src="textos.js"></script>
+  <script src="idioma.js"></script>
   <script src="pdf-export.js"></script>
   <script src="editor.js"></script>
 </body>

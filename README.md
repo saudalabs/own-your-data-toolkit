@@ -1,18 +1,18 @@
-# Own Your Data – SaudaLabs Modular Toolkit (Chromium MV3)
+# Own Your Data – SaudaLabs Modular Toolkit (Chrome & Firefox, MV3)
 
 ![Privacy: 100% Local](https://img.shields.io/badge/privacy-100%25%20local-2ea44f)
 ![Manifest: MV3](https://img.shields.io/badge/manifest-v3-blue)
 ![Optional Permissions](https://img.shields.io/badge/host%20permissions-opt--in%20only-2ea44f)
 ![License: MIT](https://img.shields.io/badge/license-MIT-lightgrey)
 
-One lightweight, modular Chromium (Chrome / Brave / Edge / Arc / Vivaldi) extension that bundles **all 5 SaudaLabs privacy-first utilities** behind clean **ON / OFF toggles** — so your browser toolbar stays clutter-free and you only grant site access to the exact modules you switch on.
+One lightweight, modular extension for Firefox and Chromium browsers (Chrome / Brave / Edge / Arc / Vivaldi) that bundles **all 5 SaudaLabs privacy-first utilities** behind clean **ON / OFF toggles** — so your browser toolbar stays clutter-free and you only grant site access to the exact modules you switch on.
 
 ## Included Modules (Toggle Individually)
 
 1. **Full Page Capture – PNG, JPG & PDF** — scrolling full-page, visible, or region screenshots + built-in offline Blur/Annotate editor + pure-JS multi-page PDF export (`activeTab` only).
-2. **YouTube Transcript Exporter** — keyword search, clickable timestamps, Copy Clean, and TXT / Markdown / SRT export.
-3. **AI Chat Exporter** — batch export conversations from ChatGPT, Claude, Gemini, Perplexity, and DeepSeek to Markdown / JSON / HTML.
-4. **Bookmarks Search & Export for X (Twitter)** — instant local search, media/author filters, and JSON / CSV / Markdown export.
+2. **YouTube Transcript Exporter** — keyword search, clickable timestamps, Copy Clean, and TXT / Markdown / SRT / VTT export.
+3. **AI Chat Exporter** — export conversations from ChatGPT, Claude, Gemini, Grok, and Perplexity to Markdown / PDF / JSON / TXT / HTML, one or many at a time.
+4. **Bookmarks Search & Export for X (Twitter)** — search and export your bookmarks, or the posts of any profile, to JSON / CSV / Markdown / images.
 5. **Top Posts for Instagram** — sort profile posts & Reels by likes, comments, or views and filter captions locally.
 
 ## Privacy-First Architecture

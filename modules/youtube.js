@@ -13,25 +13,32 @@
   // localStorage keys for the little preferences we remember (button hidden, timestamps on, ...).
   const STORAGE_KEYS = {
     btnHidden: 'yt_te_btn_hidden',
+    btnOff: 'yt_te_btn_off',
     kofiDismissed: 'yt_te_kofi_dismissed',
     includeTimestamps: 'yt_te_include_ts',
     mergeParagraphs: 'yt_te_merge_para',
+    removeCues: 'yt_te_rm_cues',
   };
 
   // In Firefox content scripts, content.fetch runs with the page's origin and cookies
-  const pageFetch = (typeof content !== 'undefined' && content.fetch)
+  const rawFetch = (typeof content !== 'undefined' && content.fetch)
     ? content.fetch.bind(content)
     : (url, opts = {}) => fetch(url, { credentials: 'include', ...opts });
+
+  // A request that never answers would leave "Loading" on screen forever, so every fetch gets a deadline.
+  // Promise.race instead of AbortController: a signal from our side may not cross into content.fetch on Firefox.
+  const pageFetch = (url, opts = {}, timeoutMs = 12000) => Promise.race([
+    rawFetch(url, opts),
+    new Promise((_, reject) => setTimeout(() => reject(new Error('timeout')), timeoutMs)),
+  ]);
 
   // Poor man's pause button, used when waiting for YouTube's panels to appear.
   const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
-  // Firefox calls it browser, Chromium calls it chrome. Same i18n, different coat.
-  const i18nApi = (typeof browser !== 'undefined' && browser.i18n)
-    ? browser.i18n
-    : (typeof chrome !== 'undefined' && chrome.i18n ? chrome.i18n : null);
+  // Same questions as the browser's i18n, but it also knows the language chosen in the footer (idioma.js)
+  const i18nApi = globalThis.SAUDALABS_I18N;
 
-  // Translated text for the browser's language; a missing key shows up as itself
+  // Translated text; a missing key shows up as itself
   function t(key, ...values) {
     let msg = '';
     try {
@@ -357,6 +364,20 @@
       : 'https://www.youtube.com';
   }
 
+  // Title and channel from YouTube's oEmbed endpoint: same origin, and it always matches the video id asked for,
+  // unlike the page's headline, which can still show the previous video right after navigation.
+  async function fetchOembedMeta(videoId) {
+    try {
+      const target = `https://www.youtube.com/watch?v=${encodeURIComponent(videoId)}`;
+      const res = await pageFetch(`${getYtOrigin()}/oembed?url=${encodeURIComponent(target)}&format=json`, {}, 8000);
+      if (!res.ok) return null;
+      const j = await res.json();
+      return j && j.title ? { title: String(j.title), channel: String(j.author_name || '') } : null;
+    } catch (_) {
+      return null;
+    }
+  }
+
   // Method 3: download the watch page and cut the player response out of its HTML.
   // Any network failure just means "nothing found", so the next method gets its turn.
   async function fetchWatchPagePlayerInfo(videoId) {
@@ -399,11 +420,11 @@
     if (!apiKey) {
       try {
         for (const sc of document.scripts) {
-          const t = sc.textContent || '';
-          const mKey = t.match(/"INNERTUBE_API_KEY"\s*:\s*"([^"]+)"/);
+          const txt = sc.textContent || '';
+          const mKey = txt.match(/"INNERTUBE_API_KEY"\s*:\s*"([^"]+)"/);
           if (mKey) {
             apiKey = mKey[1];
-            const mVer = t.match(/"INNERTUBE_CLIENT_VERSION"\s*:\s*"([^"]+)"/);
+            const mVer = txt.match(/"INNERTUBE_CLIENT_VERSION"\s*:\s*"([^"]+)"/);
             if (mVer) clientVersion = mVer[1];
             break;
           }
@@ -590,8 +611,29 @@
 
   // Reads the panel if it is open; otherwise opens the description, presses "Show transcript"
   // (in a few languages) and waits up to about five seconds for lines to show up.
-  async function tryOpenAndScrapeNativeTranscript() {
-    const existing = scrapeRenderedTranscriptDom();
+  // YouTube keeps the transcript panel alive across in-page navigation, so lines left from the previous video
+  // can still be sitting in the DOM. We fingerprint them when navigation starts and never accept that fingerprint.
+  let staleKey = '';
+  function panelKey(lines) {
+    return lines.length ? `${lines[0].text}|${lines[lines.length - 1].text}|${lines.length}` : '';
+  }
+  function markPanelStale() {
+    const k = panelKey(scrapeRenderedTranscriptDom());
+    if (k) staleKey = k;
+  }
+  function freshPanelLines() {
+    const lines = scrapeRenderedTranscriptDom();
+    return lines.length && panelKey(lines) !== staleKey ? lines : [];
+  }
+  function watchPageVideoId() {
+    const flexy = document.querySelector('ytd-watch-flexy');
+    return flexy ? flexy.getAttribute('video-id') : null;
+  }
+
+  async function tryOpenAndScrapeNativeTranscript(vid) {
+    // Give the watch page a moment to switch to this video before trusting anything it shows.
+    for (let i = 0; i < 10 && vid && watchPageVideoId() && watchPageVideoId() !== vid; i++) await sleep(300);
+    const existing = freshPanelLines();
     if (existing.length > 0) return existing;
 
     // YouTube may still be building the description when we get here, so give its "Show transcript" button
@@ -618,7 +660,7 @@
 
     for (let i = 0; i < 16; i++) {
       await sleep(300);
-      const scraped = scrapeRenderedTranscriptDom();
+      const scraped = freshPanelLines();
       if (scraped.length > 0) return scraped;
     }
     return [];
@@ -626,7 +668,10 @@
 
   // Jumps the video to a time when you click a timestamp in the list.
   function seekYouTubePlayer(seconds) {
-    const video = document.querySelector('video.html5-main-video, video');
+    // Shorts keeps several <video> elements around; the one that is playing is the one we want.
+    const video = document.querySelector('#movie_player video.html5-main-video')
+      || Array.from(document.querySelectorAll('video')).find((v) => !v.paused)
+      || document.querySelector('video');
     if (video) {
       video.currentTime = Math.max(0, seconds);
       try {
@@ -698,7 +743,8 @@
       const link = `https://youtu.be/${encodeURIComponent(meta.videoId)}?t=${Math.floor(s.start)}`;
       const time = includeTs ? `**[${formatTimestamp(s.start)}](${link})** ` : '';
       // Captions with times read best as a list; paragraphs need a blank line in between.
-      lines.push(`${includeTs && !mergePara ? '- ' : ''}${time}${s.text}`);
+      // Without a bullet, single newlines would melt the whole transcript into one paragraph in Markdown viewers.
+      lines.push(`${!mergePara ? '- ' : ''}${time}${s.text}`);
       if (mergePara) lines.push('');
     }
     if (!mergePara) lines.push('');
@@ -706,17 +752,58 @@
   }
 
   // Standard subtitles. Each line ends where the next starts, so subtitles never overlap.
-  function formatSrt(segments) {
-    const blocks = [];
-    for (let i = 0; i < segments.length; i++) {
-      const s = segments[i];
-      const nextStart = i + 1 < segments.length ? segments[i + 1].start : s.start + s.dur;
-      const end = Math.max(s.start + 0.5, Math.min(s.start + Math.max(s.dur, 1), nextStart));
-      blocks.push(
-        `${i + 1}\n${formatSrtTime(s.start)} --> ${formatSrtTime(end)}\n${s.text}`
-      );
+  // Cue end times that never run past the next cue's start (no overlaps), shared by SRT and VTT.
+  function cueTimes(segments) {
+    // In time order, with lines that start (almost) together folded into one cue: two cues cannot share a moment.
+    const sorted = segments.map((s, i) => ({ s, i })).sort((x, y) => x.s.start - y.s.start || x.i - y.i).map((x) => x.s);
+    const cues = [];
+    for (const s of sorted) {
+      const prev = cues[cues.length - 1];
+      if (prev && s.start - prev.start < 0.04) {
+        prev.text += '\n' + s.text;
+        prev.dur = Math.max(prev.dur, s.dur);
+      } else {
+        cues.push({ start: s.start, dur: s.dur, text: s.text });
+      }
     }
-    return blocks.join('\n\n') + '\n';
+    return cues.map((c, i) => {
+      const natural = c.start + Math.max(c.dur, 1);
+      const end = i + 1 < cues.length ? Math.min(natural, cues[i + 1].start - 0.001) : natural;
+      return { start: c.start, end, text: c.text };
+    });
+  }
+
+  function formatSrt(segments) {
+    return cueTimes(segments)
+      .map((c, i) => `${i + 1}\n${formatSrtTime(c.start)} --> ${formatSrtTime(c.end)}\n${c.text}`)
+      .join('\n\n') + '\n';
+  }
+
+  // WebVTT is SRT with a header and a dot instead of the comma. Browsers and HTML5 players read it natively.
+  function formatVtt(segments) {
+    return 'WEBVTT\n\n' + cueTimes(segments)
+      .map((c, i) => `${i + 1}\n${formatSrtTime(c.start).replace(',', '.')} --> ${formatSrtTime(c.end).replace(',', '.')}\n${c.text}`)
+      .join('\n\n') + '\n';
+  }
+
+  // Ready to paste into an AI chat: a small header (title, channel, URL), then the text itself.
+  function formatForAi(segments, meta, includeTs, mergePara) {
+    const head = [
+      `${t('yt_aiTitle')}: ${meta.title}`,
+      meta.channel ? `${t('yt_aiChannel')}: ${meta.channel}` : null,
+      `URL: ${meta.url}`,
+    ].filter(Boolean).join('\n');
+    return `${head}\n\n${t('yt_aiTranscript')}:\n${formatPlainText(segments, meta, includeTs, mergePara)}\n`;
+  }
+
+  // "[Music]", "[Applause]", ♪ ... : sound cues that auto-captions sprinkle in. Lines left empty disappear.
+  function stripSoundCues(list) {
+    const out = [];
+    for (const s of list) {
+      const text = s.text.replace(/\[[^\]]{1,40}\]/g, '').replace(/[♪♫]+/g, '').replace(/\s+/g, ' ').trim();
+      if (text) out.push({ ...s, text, searchText: normalizeSearch(text) });
+    }
+    return out;
   }
 
   // ---------- Scoped Styles ----------
@@ -810,6 +897,8 @@
     }
     #yt-te-launcher.yt-te-visible { display: flex; }
     #yt-te-launcher.yt-te-collapsed { right: 0; }
+    .yt-te-group-label { font-size: 12.5px; align-self: center; margin-left: 8px; }
+    .yt-te-kofi-card + .yt-te-show-btn { margin-top: 8px; }
     .yt-te-pill {
       display: inline-flex;
       align-items: center;
@@ -1044,7 +1133,7 @@
       flex: 1;
       overflow-y: auto;
       padding: 12px 18px;
-      min-height: 220px;
+      min-height: 90px;
     }
     .yt-te-status {
       text-align: center;
@@ -1104,6 +1193,7 @@
 
     /* Discreet Ko-fi support footer */
     .yt-te-footer {
+      flex-shrink: 0;
       border-top: 1px solid #e6e8ee;
       background: #ffffff;
       padding: 10px 18px;
@@ -1152,6 +1242,7 @@
       border-radius: 6px;
     }
     .yt-te-kofi-dismiss:hover { background: rgba(0, 0, 0, 0.06); color: #222; }
+    .yt-te-kit-note { display: block; font-size: 12px; margin-bottom: 6px; color: inherit; opacity: 0.8; }
     .yt-te-footer-mini {
       display: flex;
       align-items: center;
@@ -1167,6 +1258,31 @@
       font-weight: 600;
     }
     .yt-te-footer-mini a:hover { text-decoration: underline; }
+    .yt-te-btn:focus-visible, .yt-te-ts:focus-visible, .yt-te-close:focus-visible, .yt-te-check:focus-within,
+    .yt-te-search:focus-visible, .yt-te-select:focus-visible { outline: 2px solid #3ea6ff; outline-offset: 2px; }
+
+    /* Dark theme: follows YouTube's own <html dark> switch */
+    html[dark] #yt-te-backdrop, html[dark] #yt-te-launcher { color-scheme: dark; }
+    html[dark] #yt-te-modal { background: #181818; color: #f1f1f1; border-color: rgba(255,255,255,0.12); }
+    html[dark] .yt-te-header, html[dark] .yt-te-toolbar, html[dark] .yt-te-footer { background: #212121; border-color: #3a3a3a; }
+    html[dark] .yt-te-actions-bar, html[dark] .yt-te-help-bar { background: #1d1d1d; border-color: #3a3a3a; }
+    html[dark] .yt-te-title { color: #f1f1f1; }
+    html[dark] .yt-te-subtitle, html[dark] .yt-te-stats, html[dark] .yt-te-help-bar, html[dark] .yt-te-status { color: #aaaaaa; }
+    html[dark] .yt-te-help-title { color: #f1f1f1; }
+    html[dark] .yt-te-badge { background: #3b1218; color: #ff8a96; }
+    html[dark] .yt-te-close, html[dark] .yt-te-btn, html[dark] .yt-te-select { background: #2a2a2a; border-color: #4a4a4a; color: #f1f1f1; }
+    html[dark] .yt-te-close:hover, html[dark] .yt-te-btn:hover:not(:disabled) { background: #3a3a3a; }
+    html[dark] .yt-te-btn-primary { background: #d90429; border-color: #d90429; color: #fff; }
+    html[dark] .yt-te-search { background: #121212; border-color: #4a4a4a; color: #f1f1f1; }
+    html[dark] .yt-te-search:focus { background: #0f0f0f; }
+    html[dark] .yt-te-check { color: #d8d8d8; }
+    html[dark] .yt-te-check:hover { background: #2a2a2a; }
+    html[dark] .yt-te-row { background: #212121; border-color: #333; color: #f1f1f1; }
+    html[dark] .yt-te-row:hover { background: #262626; border-color: #4a4a4a; }
+    html[dark] .yt-te-ts { background: #25304f; color: #9db4ff; }
+    html[dark] .yt-te-ts:hover { background: #31407a; }
+    html[dark] .yt-te-kofi-card { background: #1b2a33; border-color: #2c4452; }
+    html[dark] .yt-te-kofi-text, html[dark] .yt-te-kofi-title, html[dark] .yt-te-footer-mini { color: #cfd8dc; }
   `;
 
   // Adds the stylesheet once.
@@ -1191,7 +1307,11 @@
   let onlyMatches = false;
   let includeTimestamps = readPref(STORAGE_KEYS.includeTimestamps, true);
   let mergeParagraphs = readPref(STORAGE_KEYS.mergeParagraphs, false);
-  let btnHidden = readPref(STORAGE_KEYS.btnHidden, false);
+  let removeCues = readPref(STORAGE_KEYS.removeCues, false);
+  let lastFocus = null; // who had focus before the window opened, so Esc can give it back
+  let cueCache = { src: null, out: null };
+  let btnHidden = readPref(STORAGE_KEYS.btnHidden, false); // shrunk to a small tab at the edge
+  let btnOff = readPref(STORAGE_KEYS.btnOff, false); // no buttons on the page at all; the toolbar icon still works
   let kofiDismissed = readPref(STORAGE_KEYS.kofiDismissed, false);
   let isLoading = false;
   let errorMsg = '';
@@ -1211,6 +1331,7 @@
   let trackSelect = null;
   let tsCheckbox = null;
   let paraCheckbox = null;
+  let cuesCheckbox = null;
   let filterCheckbox = null;
   let statsEl = null;
   let helpTitleEl = null;
@@ -1221,6 +1342,8 @@
   let txtBtn = null;
   let mdBtn = null;
   let srtBtn = null;
+  let vttBtn = null;
+  let aiBtn = null;
 
   // Text for the explanation bar: it changes with whichever button the mouse is hovering.
   function getExportHelpInfo(kind) {
@@ -1236,6 +1359,9 @@
     if (kind === 'only') return { title: t('yt_onlyMatches'), body: t('yt_onlyMatchesTip') };
     if (kind === 'ts') return { title: t('yt_timestamps'), body: t('yt_timestampsTip') };
     if (kind === 'para') return { title: t('yt_paragraphs'), body: t('yt_paragraphsTip') };
+    if (kind === 'cues') return { title: t('yt_removeCues'), body: t('yt_removeCuesTip') };
+    if (kind === 'ai') return { title: t('yt_helpAiTitle', scope), body: t('yt_helpAiBody') };
+    if (kind === 'vtt') return { title: t('yt_helpVttTitle', scope), body: t('yt_helpVttBody') };
 
     if (kind === 'copy') {
       return {
@@ -1301,7 +1427,7 @@
     openBtn.title = t('yt_openBtnTitle');
     openBtn.onclick = () => openModal();
 
-    const hideBtn = el('button', 'yt-te-hide-btn', '×');
+    const hideBtn = el('button', 'yt-te-hide-btn', '›');
     hideBtn.type = 'button';
     hideBtn.title = t('yt_collapseTitle');
     hideBtn.setAttribute('aria-label', t('yt_collapseLabel'));
@@ -1320,6 +1446,28 @@
   function renderFooter() {
     if (!footerArea) return;
     footerArea.replaceChildren();
+    // Inside the 5-in-1 kit this text exists; there, advertising the kit would be silly.
+    if (t('kit_subtitle') === 'kit_subtitle') {
+      const kit = el('a', 'yt-te-kit-note', t('yt_kitNote'));
+      kit.href = KOFI_URL;
+      kit.target = '_blank';
+      kit.rel = 'noopener noreferrer';
+      footerArea.appendChild(kit);
+    }
+    const toggle = el('label', 'yt-te-check yt-te-show-btn');
+    toggle.title = t('yt_showButtonTitle');
+    const box = el('input');
+    box.type = 'checkbox';
+    box.checked = !btnOff;
+    box.onchange = () => {
+      btnOff = !box.checked;
+      btnHidden = false;
+      writePref(STORAGE_KEYS.btnOff, btnOff);
+      writePref(STORAGE_KEYS.btnHidden, false);
+      renderLauncher();
+      syncRoute();
+    };
+    toggle.append(box, document.createTextNode(t('yt_showButton')), i18nApi.picker());
 
     if (!kofiDismissed) {
       const card = el('div', 'yt-te-kofi-card');
@@ -1347,7 +1495,7 @@
 
       actions.append(link, dismiss);
       card.append(textBox, actions);
-      footerArea.appendChild(card);
+      footerArea.append(card, toggle);
     } else {
       const mini = el('div', 'yt-te-footer-mini');
       mini.appendChild(el('span', '', t('yt_localNote')));
@@ -1355,54 +1503,67 @@
       supportLink.href = KOFI_URL;
       supportLink.target = '_blank';
       supportLink.rel = 'noopener noreferrer';
-      mini.appendChild(supportLink);
+      mini.append(supportLink, toggle);
       footerArea.appendChild(mini);
     }
+  }
+
+  // Where a search matches inside the original text. Both sides are folded the same way as the filter
+  // (lowercase, accents stripped), and each folded character remembers which original character it came from,
+  // so "cafe" highlights "café" and odd characters cannot shift the cut points.
+  function findMatchRanges(text, query) {
+    const normQuery = normalizeSearch(query);
+    if (!normQuery) return [];
+    let norm = '';
+    const origin = [];
+    let i = 0;
+    for (const ch of text) { // by code point, so emoji are never cut in half
+      const folded = normalizeSearch(ch);
+      for (let k = 0; k < folded.length; k++) origin.push(i);
+      norm += folded;
+      i += ch.length;
+    }
+    const ranges = [];
+    let at = norm.indexOf(normQuery);
+    while (at !== -1) {
+      const from = origin[at];
+      const last = origin[at + normQuery.length - 1];
+      const lastChar = String.fromCodePoint(text.codePointAt(last));
+      ranges.push([from, last + lastChar.length]);
+      at = norm.indexOf(normQuery, at + normQuery.length);
+    }
+    return ranges;
   }
 
   // Wraps search matches in <mark>. Built from text nodes, so caption text can never become markup.
   function buildHighlightedNodes(text, query) {
     const frag = document.createDocumentFragment();
-    if (!query) {
-      frag.appendChild(document.createTextNode(text));
-      return frag;
-    }
-    const normQuery = normalizeSearch(query);
-    if (!normQuery) {
-      frag.appendChild(document.createTextNode(text));
-      return frag;
-    }
-    const lowerText = text.toLowerCase();
-    const lowerQuery = query.toLowerCase();
+    const ranges = query ? findMatchRanges(text, query) : [];
     let idx = 0;
-    let found = lowerText.indexOf(lowerQuery, idx);
-    if (found === -1) {
-      frag.appendChild(document.createTextNode(text));
-      return frag;
+    for (const [from, to] of ranges) {
+      if (from < idx) continue;
+      if (from > idx) frag.appendChild(document.createTextNode(text.slice(idx, from)));
+      frag.appendChild(el('mark', 'yt-te-mark', text.slice(from, to)));
+      idx = to;
     }
-    while (found !== -1) {
-      if (found > idx) {
-        frag.appendChild(document.createTextNode(text.slice(idx, found)));
-      }
-      const mark = el('mark', 'yt-te-mark', text.slice(found, found + lowerQuery.length));
-      frag.appendChild(mark);
-      idx = found + lowerQuery.length;
-      found = lowerText.indexOf(lowerQuery, idx);
-    }
-    if (idx < text.length) {
-      frag.appendChild(document.createTextNode(text.slice(idx)));
-    }
+    if (idx < text.length) frag.appendChild(document.createTextNode(text.slice(idx)));
     return frag;
   }
 
   // The lines to show and export: everything, or only the matches when "Only matches" is on.
   function getActiveSegments() {
+    let base = segments;
+    if (removeCues) {
+      if (cueCache.src !== segments) cueCache = { src: segments, out: stripSoundCues(segments) };
+      base = cueCache.out;
+    }
     const normQ = normalizeSearch(searchQuery.trim());
-    if (!normQ) return { list: segments, matchCount: segments.length };
-    const matched = segments.filter((s) => s.searchText.includes(normQ));
+    if (!normQ) return { list: base, matchCount: base.length, total: base.length };
+    const matched = base.filter((s) => s.searchText.includes(normQ));
     return {
-      list: onlyMatches ? matched : segments,
+      list: onlyMatches ? matched : base,
       matchCount: matched.length,
+      total: base.length,
     };
   }
 
@@ -1414,6 +1575,8 @@
     txtBtn.disabled = disabled;
     mdBtn.disabled = disabled;
     srtBtn.disabled = disabled;
+    vttBtn.disabled = disabled;
+    aiBtn.disabled = disabled;
     // This one only makes sense once something was typed in the search box.
     filterCheckbox.disabled = !searchQuery.trim();
     filterCheckbox.parentElement.style.opacity = filterCheckbox.disabled ? '0.55' : '1';
@@ -1467,13 +1630,13 @@
     }
 
     const q = searchQuery.trim();
-    const { list, matchCount } = getActiveSegments();
+    const { list, matchCount, total } = getActiveSegments();
     const wordCount = list.reduce((acc, s) => acc + s.text.split(/\s+/).filter(Boolean).length, 0);
 
     if (q) {
-      statsEl.textContent = t(matchCount === 1 ? 'yt_statsMatchOne' : 'yt_statsMatchMany', matchCount, segments.length, wordCount.toLocaleString(uiLang()));
+      statsEl.textContent = t(matchCount === 1 ? 'yt_statsMatchOne' : 'yt_statsMatchMany', matchCount, total, wordCount.toLocaleString(uiLang()));
     } else {
-      statsEl.textContent = t('yt_statsLines', segments.length, wordCount.toLocaleString(uiLang()));
+      statsEl.textContent = t('yt_statsLines', total, wordCount.toLocaleString(uiLang()));
     }
 
     if (list.length === 0) {
@@ -1565,7 +1728,10 @@
 
   // True when a newer load started or the video changed while we were waiting on the network.
   function isStaleLoad(my, vid) {
-    return my !== loadSeq || getVideoId() !== vid;
+    const stale = my !== loadSeq || getVideoId() !== vid;
+    // Left the video with nobody else taking over: do not leave "Loading" stuck for the next visit.
+    if (stale && my === loadSeq) isLoading = false;
+    return stale;
   }
 
   // Loads the language picked in the menu, with the native panel as a backup.
@@ -1586,7 +1752,7 @@
       return;
     }
     // Fallback to native panel if timedtext returned empty
-    const scraped = await tryOpenAndScrapeNativeTranscript();
+    const scraped = await tryOpenAndScrapeNativeTranscript(vid);
     if (isStaleLoad(my, vid)) return;
     isLoading = false;
     if (scraped.length > 0) {
@@ -1605,7 +1771,7 @@
     isLoading = true;
     errorMsg = '';
     renderBody();
-    const scraped = await tryOpenAndScrapeNativeTranscript();
+    const scraped = await tryOpenAndScrapeNativeTranscript(vid);
     if (isStaleLoad(my, vid)) return;
     isLoading = false;
     if (scraped.length > 0) {
@@ -1623,8 +1789,9 @@
   async function loadCurrentVideoTranscript(forceReload = false) {
     const vid = getVideoId();
     if (!vid) return;
-    if (!forceReload && loadedVideoId === vid && segments.length > 0) {
-      renderBody();
+    if (!forceReload && loadedVideoId === vid && (segments.length > 0 || isLoading)) {
+      if (!trackSelect.options.length) populateTrackSelector(); // the window was just rebuilt in another language
+      renderBody(); // already there, or already on its way: a second click must not start a second load
       return;
     }
 
@@ -1651,6 +1818,15 @@
       if (info.channel) videoMeta.channel = info.channel;
       tracks = info.tracks || [];
     }
+    if (!info || !info.title) {
+      // The page headline may still show the previous video right after navigation; oEmbed cannot.
+      const oe = await fetchOembedMeta(vid);
+      if (isStaleLoad(my, vid)) return;
+      if (oe) {
+        videoMeta.title = oe.title;
+        if (oe.channel) videoMeta.channel = oe.channel;
+      }
+    }
 
     if (tracks.length > 0) {
       selectedTrackIndex = preferredTrack();
@@ -1668,7 +1844,7 @@
     }
 
     // Final fallback: YouTube's built-in transcript panel DOM
-    const scraped = await tryOpenAndScrapeNativeTranscript();
+    const scraped = await tryOpenAndScrapeNativeTranscript(vid);
     if (isStaleLoad(my, vid)) return;
     isLoading = false;
     if (scraped.length > 0) {
@@ -1710,6 +1886,7 @@
     modal.setAttribute('role', 'dialog');
     modal.setAttribute('aria-modal', 'true');
     modal.setAttribute('aria-label', t('yt_name'));
+    modal.setAttribute('tabindex', '-1');
 
     // Header
     const header = el('div', 'yt-te-header');
@@ -1730,6 +1907,7 @@
     searchInput = el('input', 'yt-te-search');
     searchInput.type = 'search';
     searchInput.placeholder = t('yt_searchPlaceholder');
+    searchInput.setAttribute('aria-label', t('yt_searchPlaceholder'));
     searchInput.oninput = () => {
       clearTimeout(searchTimer);
       searchTimer = setTimeout(() => {
@@ -1741,6 +1919,7 @@
 
     trackSelect = el('select', 'yt-te-select');
     trackSelect.title = t('yt_trackTitle');
+    trackSelect.setAttribute('aria-label', t('yt_trackTitle'));
     trackSelect.onchange = () => {
       const idx = Number(trackSelect.value);
       if (!Number.isNaN(idx) && idx >= 0) selectAndLoadTrack(idx);
@@ -1778,11 +1957,24 @@
     };
     paraLabel.append(paraCheckbox, document.createTextNode(t('yt_paragraphs')));
 
-    toolbar.append(searchInput, trackSelect, filterLabel, tsLabel, paraLabel);
+    const cuesLabel = el('label', 'yt-te-check');
+    cuesCheckbox = document.createElement('input');
+    cuesCheckbox.type = 'checkbox';
+    cuesCheckbox.checked = removeCues;
+    cuesCheckbox.onchange = () => {
+      removeCues = cuesCheckbox.checked;
+      writePref(STORAGE_KEYS.removeCues, removeCues);
+      renderBody();
+    };
+    cuesLabel.append(cuesCheckbox, document.createTextNode(t('yt_removeCues')));
+
+    toolbar.append(searchInput, trackSelect, filterLabel, tsLabel, paraLabel, cuesLabel);
 
     // Actions bar
     const actionsBar = el('div', 'yt-te-actions-bar');
     statsEl = el('div', 'yt-te-stats', t('yt_ready'));
+    statsEl.setAttribute('role', 'status');
+    statsEl.setAttribute('aria-live', 'polite');
 
     const btnGroup = el('div', 'yt-te-btn-group');
     copyBtn = el('button', 'yt-te-btn yt-te-btn-primary', t('yt_copyClean'));
@@ -1795,7 +1987,7 @@
       flashButton(copyBtn, ok ? t('yt_copied') : t('yt_copyFailed'));
     };
 
-    txtBtn = el('button', 'yt-te-btn', t('yt_downloadTxt'));
+    txtBtn = el('button', 'yt-te-btn', 'TXT');
     txtBtn.type = 'button';
     txtBtn.onclick = () => {
       const { list } = getActiveSegments();
@@ -1805,7 +1997,7 @@
       flashButton(txtBtn, t('yt_savedTxt'));
     };
 
-    mdBtn = el('button', 'yt-te-btn', t('yt_downloadMd'));
+    mdBtn = el('button', 'yt-te-btn', 'Markdown');
     mdBtn.type = 'button';
     mdBtn.onclick = () => {
       const { list } = getActiveSegments();
@@ -1816,7 +2008,7 @@
       flashButton(mdBtn, t('yt_savedMd'));
     };
 
-    srtBtn = el('button', 'yt-te-btn', t('yt_downloadSrt'));
+    srtBtn = el('button', 'yt-te-btn', 'SRT');
     srtBtn.type = 'button';
     srtBtn.onclick = () => {
       const { list } = getActiveSegments();
@@ -1824,6 +2016,24 @@
       const contentStr = formatSrt(list);
       downloadBlob(`${safeFilename(videoMeta.title)}.srt`, contentStr, 'application/x-subrip;charset=utf-8');
       flashButton(srtBtn, t('yt_savedSrt'));
+    };
+
+    vttBtn = el('button', 'yt-te-btn', 'VTT');
+    vttBtn.type = 'button';
+    vttBtn.onclick = () => {
+      const { list } = getActiveSegments();
+      if (!list.length) return;
+      downloadBlob(`${safeFilename(videoMeta.title)}.vtt`, formatVtt(list), 'text/vtt;charset=utf-8');
+      flashButton(vttBtn, t('yt_savedVtt'));
+    };
+
+    aiBtn = el('button', 'yt-te-btn', t('yt_copyAi'));
+    aiBtn.type = 'button';
+    aiBtn.onclick = async () => {
+      const { list } = getActiveSegments();
+      if (!list.length) return;
+      const ok = await copyToClipboard(formatForAi(list, videoMeta, includeTimestamps, mergeParagraphs));
+      flashButton(aiBtn, ok ? t('yt_copied') : t('yt_copyFailed'));
     };
 
     const bindHelp = (btn, kind) => {
@@ -1840,6 +2050,9 @@
     bindHelp(txtBtn, 'txt');
     bindHelp(mdBtn, 'md');
     bindHelp(srtBtn, 'srt');
+    bindHelp(vttBtn, 'vtt');
+    bindHelp(aiBtn, 'ai');
+    bindHelp(cuesLabel, 'cues');
     bindHelp(filterLabel, 'only');
     bindHelp(tsLabel, 'ts');
     bindHelp(paraLabel, 'para');
@@ -1848,7 +2061,7 @@
       hoveredExportKind = null;
       updateExportHelpUI();
     };
-    btnGroup.append(copyBtn, txtBtn, mdBtn, srtBtn);
+    btnGroup.append(el('strong', 'yt-te-group-label', t('yt_groupCopy')), copyBtn, aiBtn, el('strong', 'yt-te-group-label', t('yt_groupDownload')), txtBtn, mdBtn, srtBtn, vttBtn);
     actionsBar.append(statsEl, btnGroup);
 
     // Hover export explanation bar
@@ -1865,11 +2078,30 @@
     backdrop.appendChild(modal);
     document.body.appendChild(backdrop);
 
-    document.addEventListener('keydown', (e) => {
-      if (e.key === 'Escape' && backdrop.classList.contains('yt-te-open')) {
+    // Keyboard isolation: YouTube listens for single-key shortcuts (space, k, f, m, c, arrows...) on the whole page.
+    // While our window is open, keys stay inside it, so typing in the search box or choosing in the language menu
+    // never toggles the video behind it. This runs while the event bubbles out of the window, after the focused
+    // control has already received the key, so typing and the menu keep working.
+    backdrop.addEventListener('keydown', (e) => {
+      e.stopPropagation();
+      if (e.key === 'Escape') {
+        e.preventDefault();
         closeModal();
+        return;
+      }
+      if (e.key === 'Tab') {
+        const items = Array.from(modal.querySelectorAll('button, a[href], input, select, [tabindex]:not([tabindex="-1"])'))
+          .filter((n) => !n.disabled && n.offsetParent !== null);
+        if (!items.length) return;
+        const first = items[0];
+        const last = items[items.length - 1];
+        const active = backdrop.getRootNode().activeElement;
+        if (e.shiftKey && (active === first || !modal.contains(active))) { e.preventDefault(); last.focus(); }
+        else if (!e.shiftKey && (active === last || !modal.contains(active))) { e.preventDefault(); first.focus(); }
       }
     });
+    // keyup and keypress are filtered by YouTube too (for example space on keyup)
+    ['keyup', 'keypress'].forEach((type) => backdrop.addEventListener(type, (e) => e.stopPropagation()));
 
     renderFooter();
   }
@@ -1877,6 +2109,7 @@
   // Shows the window and starts loading this video's transcript.
   function openModal() {
     buildModal();
+    if (!backdrop.classList.contains('yt-te-open')) lastFocus = document.activeElement;
     backdrop.classList.add('yt-te-open');
     loadCurrentVideoTranscript(false);
     setTimeout(() => {
@@ -1886,13 +2119,22 @@
 
   // Hides the window. Nothing is destroyed, the data stays.
   function closeModal() {
-    if (backdrop) backdrop.classList.remove('yt-te-open');
+    if (!backdrop || !backdrop.classList.contains('yt-te-open')) return;
+    backdrop.classList.remove('yt-te-open');
+    if (lastFocus && typeof lastFocus.focus === 'function' && document.contains(lastFocus)) {
+      try { lastFocus.focus(); } catch (_) {}
+    }
+    lastFocus = null;
   }
 
   // Puts a Transcript button next to Like / Share and a small badge in the player controls.
   // YouTube rebuilds those bars whenever it feels like it, so this runs repeatedly and
   // re-attaches what went missing.
   function mountNativeButtons() {
+    if (btnOff) {
+      ['yt-te-actionbar-btn', 'yt-te-player-btn'].forEach((id) => document.getElementById(id)?.remove());
+      return false;
+    }
     const vid = getVideoId();
     const isWatchPage = location.pathname === '/watch' || location.pathname.startsWith('/live/');
 
@@ -1902,7 +2144,9 @@
       const container =
         document.querySelector('ytd-watch-metadata #actions #top-level-buttons-computed') ||
         document.querySelector('ytd-watch-metadata #menu #top-level-buttons-computed') ||
-        document.querySelector('#actions-inner #top-level-buttons-computed');
+        document.querySelector('#actions-inner #top-level-buttons-computed') ||
+        document.querySelector('ytd-watch-metadata #flexible-item-buttons') ||
+        document.querySelector('ytd-watch-metadata #actions-inner');
       if (container) {
         let btn = document.getElementById('yt-te-actionbar-btn');
         if (!btn) {
@@ -1954,20 +2198,31 @@
       if (oldPlayerBtn) oldPlayerBtn.remove();
     }
 
-    return actionBarMounted || playerMounted;
+    // The in-player badge is easy to miss, so only the action-bar button counts as "mounted" for hiding the floating pill.
+    return actionBarMounted;
   }
 
   // YouTube is a single-page app and never really reloads, so this runs on a timer and after
   // navigation to notice a new video and keep the buttons in place.
+  let navStartSeen = false;
+  // Sites sometimes rebuild the whole page and sweep our pieces away with it. Put back what is missing.
+  function stayOnPage() {
+    injectStyles();
+    for (const node of [launcher, backdrop]) if (node && !node.isConnected) document.body.appendChild(node);
+  }
+
   function syncRoute() {
     if (document.hidden) return; // nobody is looking, so nobody is missing a button
+    stayOnPage();
     const vid = getVideoId();
     const changed = vid !== currentVideoId;
     currentVideoId = vid;
+    if (changed && !navStartSeen) markPanelStale();
+    if (changed) navStartSeen = false;
     const nativeMounted = mountNativeButtons();
     if (launcher) {
       // Show floating pill ONLY as fallback (e.g. Shorts or mobile) when native watch buttons are absent
-      launcher.classList.toggle('yt-te-visible', Boolean(vid) && !nativeMounted);
+      launcher.classList.toggle('yt-te-visible', Boolean(vid) && !nativeMounted && !btnOff);
     }
     if (changed && backdrop && backdrop.classList.contains('yt-te-open')) {
       if (vid) loadCurrentVideoTranscript(true);
@@ -1979,21 +2234,29 @@
   function registerToolbarListener() {
     const api = typeof chrome !== 'undefined' ? chrome : (typeof browser !== 'undefined' ? browser : null);
     if (!api || !api.runtime || !api.runtime.onMessage) return;
-    // Chromium listeners answer through sendResponse; the Promise style is Firefox only.
+    // Answers through sendResponse (works in Firefox and Chromium alike); nothing asynchronous, so no `return true`.
     api.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
-      if (!msg || msg.type !== 'SAUDALABS_YT_OPEN') return undefined;
-      const vid = getVideoId();
-      if (!vid) {
-        sendResponse({
-          opened: false,
-          reason: t('yt_openFirst'),
-        });
+      if (!msg || msg.type !== 'SAUDALABS_YT_OPEN') return false;
+      if (!getVideoId()) {
+        sendResponse({ opened: false, reason: t('yt_openFirst') });
         return false;
       }
       openModal();
       sendResponse({ opened: true });
       return false;
     });
+  }
+
+  // Another language was chosen: take our pieces down and build them again in it.
+  function changeLanguage() {
+    if (!launcher) return;
+    const wasOpen = backdrop && backdrop.classList.contains('yt-te-open');
+    if (backdrop) backdrop.remove();
+    backdrop = null;
+    ['yt-te-actionbar-btn', 'yt-te-player-btn'].forEach((id) => document.getElementById(id)?.remove());
+    renderLauncher();
+    syncRoute();
+    if (wasOpen) openModal();
   }
 
   // Start-up: styles, floating button, toolbar listener, then keep an eye on the route.
@@ -2005,7 +2268,9 @@
     renderLauncher();
     registerToolbarListener();
     syncRoute();
+    i18nApi.onChange(changeLanguage);
 
+    window.addEventListener('yt-navigate-start', () => { navStartSeen = true; markPanelStale(); });
     window.addEventListener('yt-navigate-finish', () => setTimeout(syncRoute, 250));
     window.addEventListener('popstate', () => setTimeout(syncRoute, 250));
     setInterval(syncRoute, 1600);
